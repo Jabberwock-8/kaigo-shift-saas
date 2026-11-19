@@ -91,3 +91,79 @@ button.edit-lock-on {
   background: var(--color-primary-softer);
   border: 1px solid var(--color-primary-border-soft);
 }
+
+/* ログイン画面（改善指示書 D6・remaining-work-design.md §29） */
+.login-page {
+  /* 試験用（dev）の帯があっても縦にはみ出さないよう、画面の高さより少し小さく */
+  min-height: 88vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 32px 16px 64px;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.login-brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-xl);
+  background: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.login-brand-name {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--color-primary-dark);
+  line-height: 1.2;
+}
+
+.login-brand-sub {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  box-sizing: border-box;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card-raised);
+  padding: 24px 26px;
+}
+
+.login-card h2 {
+  margin: 0 0 14px;
+  font-size: 1.1rem;
+}
+
+.login-card .form-stack button[type='submit'] {
+  align-self: stretch;
+}
+
+.login-help {
+  margin: -6px 0 12px;
+  font-size: 0.85rem;
+}
+
+.login-switch {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 0.85rem;
+}
