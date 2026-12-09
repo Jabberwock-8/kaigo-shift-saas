@@ -126,7 +126,8 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
             {fitToScreen ? <Minimize2 className="ico" size={16} aria-hidden="true" /> : <Maximize2 className="ico" size={16} aria-hidden="true" />}
             {fitToScreen ? '実寸に戻す' : '画面に収める'}
           </button>
-          {/* 集計の出し分け（§30）。ボタンと同じ1列に並べる（2026-12-09 ユーザー要望） */}
+          <span className="toolbar-spacer" aria-hidden="true" />
+          {/* 集計の出し分け（§30）。右側のボタンの前に、2つを縦に重ねてボタンと同じ高さで置く（2026-12-09 ユーザー要望） */}
           <div className="toolbar-options" role="group" aria-label="集計の表示">
             <label className="toolbar-option">
               <input type="checkbox" checked={showDailyTally} onChange={(e) => setShowDailyTally(e.target.checked)} />
@@ -142,7 +143,6 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
               期間の集計（横）
             </label>
           </div>
-          <span className="toolbar-spacer" aria-hidden="true" />
           {isAdmin && (
             <button
               type="button"

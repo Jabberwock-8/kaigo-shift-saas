@@ -719,11 +719,27 @@ td.wish-cell.clickable:hover {
   border-bottom: 2px solid var(--color-border-strong);
 }
 
-/* 集計のチェックボックスはツールバーの中に1列で並べる */
+/* 集計のチェックボックスは、右側のボタンの前に2つを縦に重ね、ボタンと同じ高さ（44px）にそろえる */
 .header-actions .toolbar-options {
   margin: 0;
+  flex-direction: column;
   flex-wrap: nowrap;
-  gap: 6px;
+  justify-content: center;
+  gap: 2px;
+  height: 44px;
+}
+
+.header-actions .toolbar-option {
+  height: 21px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+  gap: 4px;
+}
+
+.header-actions .toolbar-option input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
 }
 
 /* マスの選択・フィルハンドル（§32） */
