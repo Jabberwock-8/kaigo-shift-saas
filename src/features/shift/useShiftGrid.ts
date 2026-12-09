@@ -31,6 +31,8 @@ import {
   setEvent,
   setLock,
   setSecondaryAssignment,
+  writeCellsWithUndo,
+  type CellChange,
 } from '../../lib/firestore'
 import type {
   Compatibility,
@@ -136,6 +138,14 @@ export function useShiftGrid() {
   const [showLimitsModal, setShowLimitsModal] = useState(false)
   const [showBulkFill, setShowBulkFill] = useState(false)
   const [bulkMsg, setBulkMsg] = useState<string | null>(null)
+  // 元に戻す履歴（§32）。その画面を開いている間の、貼り付け・フィルハンドル・消す・小窓での1マスの入力。新しいものが後ろ
+  const undoStackRef = useRef<CellChange[][]>([])
+  const [undoCount, setUndoCount] = useState(0)
+  function pushUndo(changes: CellChange[]) {
+    if (changes.length === 0) return
+    undoStackRef.current.push(changes)
+    setUndoCount(undoStackRef.current.length)
+  }
   const [showViolationList, setShowViolationList] = useState(false)
   const [showTimeproModal, setShowTimeproModal] = useState(false)
   const [showSubmissionModal, setShowSubmissionModal] = useState(false)
@@ -236,6 +246,8 @@ export function useShiftGrid() {
     setUnlockedKey(null)
     setBulkMsg(null)
     setGenNotice(null)
+    undoStackRef.current = []
+    setUndoCount(0)
     // 月・施設を移ったら生成を止める（古い月の案が新しい月の画面に出ないように）
     genAbortRef.current?.abort('navigate')
     void load()
@@ -547,6 +559,7 @@ export function useShiftGrid() {
 
   async function handleAssign(staffId: string, day: number, patternId: string) {
     if (!user) return
+    const before = schedule?.assignments?.[staffId]?.[String(day)] || null
     // 楽観的に画面を先に更新
     setSchedule((prev) => {
       const base: Schedule = prev ?? {
@@ -572,6 +585,77 @@ export function useShiftGrid() {
         patternId || null,
         user.uid,
         tempUnlocked,
+      )
+      if (before !== (patternId || null)) pushUndo([{ staffId, day, before, after: patternId || null }])
+    } catch (e) {
+      await handleWriteError(e)
+    }
+  }
+
+  /** 書いたマスを画面の勤務表に反映する（読み込み直さずに済ませる） */
+  function applyChangesLocally(changes: CellChange[]) {
+    setSchedule((prev) => {
+      const base: Schedule = prev ?? { yearMonth, daysInMonth: days, assignments: {}, locks: {} }
+      const assignments = { ...(base.assignments ?? {}) }
+      for (const ch of changes) {
+        const row = { ...(assignments[ch.staffId] ?? {}) }
+        if (ch.after) row[String(ch.day)] = ch.after
+        else delete row[String(ch.day)]
+        assignments[ch.staffId] = row
+      }
+      return { ...base, assignments }
+    })
+  }
+
+  /**
+   * 複数のマスをまとめて書く（貼り付け・フィルハンドル・消す。§32）。1回の書き込みにまとめ、書いたマスを元に戻す履歴に積む。
+   * what は案内の頭（例: 「貼り付け」）、skipped は画面側で飛ばしたマスの案内
+   */
+  async function applyCellEdits(cells: { staffId: string; day: number; value: string | null }[], what: string, skipped: string) {
+    if (!user || !selectedFacilityId || !canEditMonth || previewCandidate) return
+    if (cells.length === 0) {
+      setBulkMsg(`${what}: 入れられるマスがありませんでした${skipped ? `（飛ばしたマス: ${skipped}）` : ''}`)
+      return
+    }
+    try {
+      const changes = await writeCellsWithUndo(selectedFacilityId, yearMonth, days, cells, user.uid, tempUnlocked)
+      applyChangesLocally(changes)
+      pushUndo(changes)
+      const notWritten = cells.length - changes.length
+      setBulkMsg(
+        `${what}: ${changes.length}マスを変えました` +
+          (skipped ? `（飛ばしたマス: ${skipped}）` : '') +
+          (notWritten > 0 ? `。同じ値・書く直前にロックされたマス ${notWritten} は変えていません` : '') +
+          '。Ctrl＋Z で元に戻せます',
+      )
+    } catch (e) {
+      await handleWriteError(e)
+    }
+  }
+
+  /** 元に戻す（Ctrl＋Z。§32）。そのあとほかの人が変えていないマスだけ、入れる前の値に戻す */
+  async function undoLast() {
+    if (!user || !selectedFacilityId || !canEditMonth || previewCandidate) return
+    const last = undoStackRef.current.pop()
+    setUndoCount(undoStackRef.current.length)
+    if (!last) {
+      setBulkMsg('元に戻す操作はありません')
+      return
+    }
+    try {
+      const changes = await writeCellsWithUndo(
+        selectedFacilityId,
+        yearMonth,
+        days,
+        last.map((ch) => ({ staffId: ch.staffId, day: ch.day, value: ch.before, expect: ch.after })),
+        user.uid,
+        tempUnlocked,
+      )
+      applyChangesLocally(changes)
+      const kept = last.length - changes.length
+      setBulkMsg(
+        `元に戻しました（${changes.length}マス）` +
+          (kept > 0 ? `。そのあとほかの人が変えた・ロックされたマス ${kept} は戻していません` : ''),
       )
     } catch (e) {
       await handleWriteError(e)
@@ -658,6 +742,9 @@ export function useShiftGrid() {
 
 
   return {
+    applyCellEdits,
+    undoLast,
+    undoCount,
     showDailyTally,
     setShowDailyTally,
     showPeriodTally,

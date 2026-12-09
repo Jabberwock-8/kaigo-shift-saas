@@ -454,6 +454,74 @@ async function writeScheduleFields(
   })
 }
 
+/** 複数のマスへの書き込みで、実際に変わったマス（元に戻すために前後の値を持つ。§32） */
+export interface CellChange {
+  staffId: string
+  day: number
+  before: string | null
+  after: string | null
+}
+
+/**
+ * 最新の勤務表に対して、書くマスを決める（純関数。§32）。
+ * - expect があるマス（元に戻すとき）は、今の値が expect と同じときだけ書く（ほかの人が変えたマスは戻さない）
+ * - セルのロックがあるマス・値が変わらないマスは書かない
+ */
+export function planCellChanges(
+  cells: { staffId: string; day: number; value: string | null; expect?: string | null }[],
+  current: Pick<Schedule, 'assignments' | 'locks'> | null,
+): CellChange[] {
+  const out: CellChange[] = []
+  for (const c of cells) {
+    const key = String(c.day)
+    const cur = current?.assignments?.[c.staffId]?.[key] || null
+    if (c.expect !== undefined && cur !== c.expect) continue
+    if (current?.locks?.[c.staffId]?.[key]) continue
+    const value = c.value || null
+    if (cur === value) continue
+    out.push({ staffId: c.staffId, day: c.day, before: cur, after: value })
+  }
+  return out
+}
+
+/**
+ * 複数のマス（貼り付け・フィルハンドル・消す・元に戻す）を1回のトランザクションで書く（§32）。
+ * 書き方は従来どおり項目指定、revision は1回 +1。編集ロックの確認は A4 と同じ。実際に書いたマスの前後の値を返す
+ */
+export async function writeCellsWithUndo(
+  facilityId: string,
+  yearMonth: string,
+  daysInMonth: number,
+  cells: { staffId: string; day: number; value: string | null; expect?: string | null }[],
+  uid: string,
+  allowLocked = false,
+): Promise<CellChange[]> {
+  const ref = scheduleRef(facilityId, yearMonth)
+  return runTransaction(requireDb(), async (tx) => {
+    const snap = await tx.get(ref)
+    const current = snap.exists() ? (snap.data() as Schedule) : null
+    if (current?.editLock && !allowLocked) throw new ScheduleLockedError()
+    const changes = planCellChanges(cells, current)
+    if (changes.length === 0) return []
+    const writes: ScheduleFieldWrite[] = changes.map((ch) => ({
+      path: ['assignments', ch.staffId, String(ch.day)],
+      value: ch.after,
+    }))
+    if (!current) {
+      tx.set(ref, buildNewScheduleWithWrites(newScheduleData(yearMonth, daysInMonth, uid), writes))
+      return changes
+    }
+    const update: Record<string, unknown> = {
+      updatedByUid: uid,
+      updatedAt: serverTimestamp(),
+      revision: increment(1),
+    }
+    for (const w of writes) update[w.path.join('.')] = w.value === null ? deleteField() : w.value
+    tx.update(ref, update)
+    return changes
+  })
+}
+
 /**
  * 最新の勤務表で、まだ空いていてセルのロックも無いマスだけを残す（まとめて入力用の純関数。§19）。
  * 画面で数えたあとにほかの人が入れたマスは、上書きしないよう外す

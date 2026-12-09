@@ -1,5 +1,18 @@
 import { employmentShort, jobShort } from './staffBadges'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  fillTarget,
+  inRect,
+  parseClipboardText,
+  planClear,
+  planFill,
+  planPaste,
+  rectOf,
+  rectToText,
+  skippedText,
+  type CellRect,
+  type EditContext,
+} from './gridEditing'
 import { useMasters } from '../../context/MastersContext'
 import { currentYearMonth } from '../../lib/dateUtils'
 import { staffJobTypeIds } from '../../lib/staffUtils'
@@ -73,7 +86,140 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
     days,
     showDailyTally,
     showPeriodTally,
+    optionsFor,
+    setBulkMsg,
+    applyCellEdits,
+    undoLast,
   } = g
+
+  // マスの選択・コピー・貼り付け・フィルハンドル・消す・元に戻す（§32）。r = 職員の行の番号、c = 表示中の日の番号
+  type Pos = { r: number; c: number }
+  const [anchor, setAnchor] = useState<Pos | null>(null)
+  const [focus, setFocus] = useState<Pos | null>(null)
+  const [fillTo, setFillTo] = useState<Pos | null>(null)
+  const dragRef = useRef<'select' | 'fill' | null>(null)
+  const selRect: CellRect | null = anchor && focus ? rectOf(anchor, focus) : null
+  const fillRect: CellRect | null = selRect && fillTo ? fillTarget(selRect, fillTo) : null
+  const canEditCells = canEditMonth && !previewCandidate
+  const rowIds = staffList.map((s) => s.id)
+  const staffById = new Map(staffList.map((s) => [s.id, s]))
+  const editCtx: EditContext = {
+    rowIds,
+    colDays: visibleDays,
+    assignments: effectiveAssignments,
+    locks: schedule?.locks,
+    hasWish: (staffId, day) => {
+      const w = wishDates.get(`${staffId}_${formatDate(yearMonth, day)}`)
+      return !!w && w.status !== 'rejected'
+    },
+    canUse: (staffId, patternId) => {
+      const st = staffById.get(staffId)
+      return !!st && optionsFor(st).some((p) => p.id === patternId)
+    },
+  }
+  function patternIdOfCode(code: string): string | undefined {
+    return (shiftPatterns.find((p) => p.code === code) ?? shiftPatterns.find((p) => p.label === code))?.id
+  }
+
+  // 月・施設・表示の範囲・職員が変わったら選択を外す
+  const selKey = `${yearMonth}|${visibleDays.join(',')}|${rowIds.join(',')}`
+  const [prevSelKey, setPrevSelKey] = useState(selKey)
+  if (prevSelKey !== selKey) {
+    setPrevSelKey(selKey)
+    setAnchor(null)
+    setFocus(null)
+    setFillTo(null)
+  }
+
+  // ドラッグ（範囲の選択・フィルハンドル）は、表の外でボタンを離しても終わるように window で受ける
+  const fillDoneRef = useRef<() => void>(() => {})
+  function fillDone() {
+    if (dragRef.current === 'fill' && selRect && fillRect && canEditCells) {
+      const plan = planFill(selRect, fillRect, editCtx)
+      setAnchor({ r: fillRect.r0, c: fillRect.c0 })
+      setFocus({ r: fillRect.r1, c: fillRect.c1 })
+      void applyCellEdits(plan.cells, 'フィルハンドル', skippedText(plan.skipped))
+    }
+    dragRef.current = null
+    setFillTo(null)
+  }
+  useEffect(() => {
+    fillDoneRef.current = fillDone
+  })
+  useEffect(() => {
+    const up = () => fillDoneRef.current()
+    window.addEventListener('mouseup', up)
+    return () => window.removeEventListener('mouseup', up)
+  }, [])
+
+  function cellEl(pos: Pos): HTMLElement | null {
+    return gridScrollRef.current?.querySelector<HTMLElement>(`[data-cell="${pos.r}-${pos.c}"]`) ?? null
+  }
+  function openPickerAt(pos: Pos) {
+    if (!canEditCells) return
+    const el = cellEl(pos)
+    const staffId = rowIds[pos.r]
+    const day = visibleDays[pos.c]
+    if (!el || staffId === undefined || day === undefined) return
+    setPicker({ staffId, day, rect: el.getBoundingClientRect(), kind: 'primary' })
+  }
+  function focusGrid() {
+    gridScrollRef.current?.focus({ preventScroll: true })
+  }
+
+  function handleGridKeyDown(e: React.KeyboardEvent) {
+    if (!focus || !anchor) return
+    const ctrl = e.ctrlKey || e.metaKey
+    if (ctrl && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault()
+      if (canEditCells) void undoLast()
+      return
+    }
+    const moves: Record<string, Pos> = { ArrowUp: { r: -1, c: 0 }, ArrowDown: { r: 1, c: 0 }, ArrowLeft: { r: 0, c: -1 }, ArrowRight: { r: 0, c: 1 } }
+    const mv = moves[e.key]
+    if (mv) {
+      e.preventDefault()
+      const next = {
+        r: Math.min(rowIds.length - 1, Math.max(0, focus.r + mv.r)),
+        c: Math.min(visibleDays.length - 1, Math.max(0, focus.c + mv.c)),
+      }
+      setFocus(next)
+      if (!e.shiftKey) setAnchor(next)
+      cellEl(next)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      return
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      openPickerAt(focus)
+      return
+    }
+    if (e.key === 'Escape') {
+      setAnchor(null)
+      setFocus(null)
+      return
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selRect) {
+      e.preventDefault()
+      if (!canEditCells) return
+      const plan = planClear(selRect, editCtx)
+      void applyCellEdits(plan.cells, '消す', skippedText(plan.skipped))
+    }
+  }
+  function handleCopy(e: React.ClipboardEvent) {
+    if (!selRect) return
+    e.preventDefault()
+    e.clipboardData.setData('text/plain', rectToText(selRect, editCtx, (id) => patternById.get(id)?.code ?? ''))
+    const n = (selRect.r1 - selRect.r0 + 1) * (selRect.c1 - selRect.c0 + 1)
+    setBulkMsg(`${n}マスをコピーしました。貼り付ける所を選んで Ctrl＋V（Excel にも貼り付けられます）`)
+  }
+  function handlePaste(e: React.ClipboardEvent) {
+    if (!selRect) return
+    e.preventDefault()
+    if (!canEditCells) return
+    const src = parseClipboardText(e.clipboardData.getData('text/plain'))
+    const plan = planPaste(src, selRect, editCtx, patternIdOfCode)
+    void applyCellEdits(plan.cells, '貼り付け', skippedText(plan.skipped))
+  }
   // 期間の集計（右端の勤務ごとの回数と換算の列）は、月表示でチェックがあるときだけ（§30）
   const showSum = !isWeek && showPeriodTally
   // 日ごとの集計は、表示中の日に1人でも入っているか、必要人数の条件（グループの条件を含む）がある勤務だけ出す
@@ -130,7 +276,9 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
           <span className="grid-legend-item"><span className="legend-swatch legend-sat" />土曜</span>
           <span className="grid-legend-item"><span className="legend-swatch legend-sun" />日曜</span>
           <span className="grid-legend-item"><span className="legend-swatch legend-today" />今日</span>
-          <span className="grid-legend-hint">マスをクリックすると勤務を選べます</span>
+          <span className="grid-legend-hint">
+            クリックで選ぶ・ダブルクリックか Enter で勤務を選ぶ・Ctrl＋C／V でコピー・貼り付け・右下のつまみを引いて連続コピー・Delete で消す・Ctrl＋Z で元に戻す
+          </span>
         </div>
       )}
       <style ref={hoverStyleRef} />
@@ -138,6 +286,10 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
         <div
           className="grid-scroll no-print"
           ref={gridScrollRef}
+          tabIndex={0}
+          onKeyDown={handleGridKeyDown}
+          onCopy={handleCopy}
+          onPaste={handlePaste}
           style={
             fitToScreen
               ? { overflow: 'hidden', maxHeight: 'none', height: naturalSize.h ? naturalSize.h * fitScale.y : undefined }
@@ -224,7 +376,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                 {showSum && summaryPatterns.map((p) => <td key={p.id} className="sumcol" />)}
                 {showSum && <td className="sumcol" />}
               </tr>
-              {staffList.map((staff) => {
+              {staffList.map((staff, r) => {
                 const staffMsgs = checkResult.staffMessages[staff.id] ?? []
                 const staffAssignments = effectiveAssignments[staff.id] ?? {}
                 return (
@@ -265,7 +417,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                         </td>
                       )
                     })()}
-                    {visibleDays.map((d) => {
+                    {visibleDays.map((d, c) => {
                       const patternId = staffAssignments[String(d)] ?? ''
                       const locked = !previewCandidate && (schedule?.locks?.[staff.id]?.[String(d)] ?? false)
                       const pattern = patternById.get(patternId)
@@ -277,6 +429,9 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                         colClass(d),
                         cellMsgs.length > 0 ? 'viol' : '',
                         wish ? (wishBroken ? 'wish-bad' : 'wish-ok') : '',
+                        inRect(selRect, r, c) ? 'sel' : '',
+                        focus && focus.r === r && focus.c === c ? 'sel-focus' : '',
+                        fillRect && !inRect(selRect, r, c) && inRect(fillRect, r, c) ? 'fill-preview' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')
@@ -286,20 +441,29 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                           <div className="cell-wrap">
                             <div
                               className="cell-code"
+                              data-cell={`${r}-${c}`}
                               style={
                                 pattern
                                   ? { backgroundColor: pattern.color, color: pattern.textColor }
                                   : undefined
                               }
-                              onClick={(e) => {
-                                if (!canEditMonth || previewCandidate) return
-                                setPicker({
-                                  staffId: staff.id,
-                                  day: d,
-                                  rect: e.currentTarget.getBoundingClientRect(),
-                                  kind: 'primary',
-                                })
+                              onMouseDown={(e) => {
+                                // クリックで選ぶ（Shift＋クリックで範囲を広げる）。ドラッグで範囲を選ぶ（§32）
+                                if (e.button !== 0) return
+                                e.preventDefault()
+                                focusGrid()
+                                if (e.shiftKey && anchor) setFocus({ r, c })
+                                else {
+                                  setAnchor({ r, c })
+                                  setFocus({ r, c })
+                                }
+                                dragRef.current = 'select'
                               }}
+                              onMouseEnter={() => {
+                                if (dragRef.current === 'select') setFocus({ r, c })
+                                else if (dragRef.current === 'fill') setFillTo({ r, c })
+                              }}
+                              onDoubleClick={() => openPickerAt({ r, c })}
                               onContextMenu={(e) => {
                                 // ロックはパネルを開かず右クリックだけで切り替えられるようにする
                                 if (!canEditMonth || previewCandidate) return
@@ -312,6 +476,20 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                             </div>
                             {locked && <span className="lock-dot" title="ロック中" />}
                             {cellMsgs.length > 0 && <span className="viol-mark">!</span>}
+                            {canEditCells && selRect && !fillTo && selRect.r1 === r && selRect.c1 === c && (
+                              <span
+                                className="fill-handle"
+                                title="引っ張ると、選んだ並びを縦か横に繰り返して入れます"
+                                onMouseDown={(e) => {
+                                  if (e.button !== 0) return
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  focusGrid()
+                                  dragRef.current = 'fill'
+                                  setFillTo({ r, c })
+                                }}
+                              />
+                            )}
                           </div>
                         </td>
                       )

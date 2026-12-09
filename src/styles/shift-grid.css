@@ -725,3 +725,33 @@ td.wish-cell.clickable:hover {
   flex-wrap: nowrap;
   gap: 6px;
 }
+
+/* マスの選択・フィルハンドル（§32） */
+.grid-scroll:focus {
+  outline: none;
+}
+
+.grid-scroll table.shift-grid td.grid-cell.sel .cell-code {
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.grid-scroll table.shift-grid td.grid-cell.sel-focus .cell-code {
+  box-shadow: inset 0 0 0 3px var(--color-primary);
+}
+
+.grid-scroll table.shift-grid td.grid-cell.fill-preview .cell-code {
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+  opacity: 0.6;
+}
+
+.fill-handle {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  background: var(--color-primary);
+  border: 1px solid var(--color-surface);
+  cursor: crosshair;
+  z-index: 1;
+}
