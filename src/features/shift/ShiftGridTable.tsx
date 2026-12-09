@@ -76,6 +76,16 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
   } = g
   // 期間の集計（右端の勤務ごとの回数と換算の列）は、月表示でチェックがあるときだけ（§30）
   const showSum = !isWeek && showPeriodTally
+  // 日ごとの集計は、表示中の日に1人でも入っているか、必要人数の条件（グループの条件を含む）がある勤務だけ出す
+  // （最初から最後まで0の行は隠す。2026-12-09 ユーザー要望）
+  const tallyPatterns = workPatterns.filter((p) =>
+    visibleDays.some(
+      (d) =>
+        actualCountFor(p.id, d) > 0 ||
+        demandFor(rules, yearMonth, d)[p.id] != null ||
+        shiftGroupDeficitPatternIds(rules, yearMonth, d, (id) => actualCountFor(id, d)).has(p.id),
+    ),
+  )
 
   // 列の見た目（改善指示書 D4）。今日は表示中の月が今月のときだけ
   const todayDay = yearMonth === currentYearMonth() ? new Date().getDate() : null
@@ -166,7 +176,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                 )}
               </tr>
               {/* 日ごとの集計は表の上（見出しと一緒に上に残る。§30）。印刷用の表は下のまま */}
-              {showDailyTally && workPatterns.map((p) => (
+              {showDailyTally && tallyPatterns.map((p) => (
                 <tr key={p.id} className="tally-row">
                   <td className="namecol">{p.code} 計</td>
                   {visibleDays.map((d) => {

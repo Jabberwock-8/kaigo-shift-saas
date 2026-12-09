@@ -126,6 +126,22 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
             {fitToScreen ? <Minimize2 className="ico" size={16} aria-hidden="true" /> : <Maximize2 className="ico" size={16} aria-hidden="true" />}
             {fitToScreen ? '実寸に戻す' : '画面に収める'}
           </button>
+          {/* 集計の出し分け（§30）。ボタンと同じ1列に並べる（2026-12-09 ユーザー要望） */}
+          <div className="toolbar-options" role="group" aria-label="集計の表示">
+            <label className="toolbar-option">
+              <input type="checkbox" checked={showDailyTally} onChange={(e) => setShowDailyTally(e.target.checked)} />
+              日ごとの集計（縦）
+            </label>
+            <label className="toolbar-option" title={isWeek ? '週表示では期間の集計の列は出ません' : undefined}>
+              <input
+                type="checkbox"
+                checked={showPeriodTally}
+                onChange={(e) => setShowPeriodTally(e.target.checked)}
+                disabled={isWeek}
+              />
+              期間の集計（横）
+            </label>
+          </div>
           <span className="toolbar-spacer" aria-hidden="true" />
           {isAdmin && (
             <button
@@ -295,22 +311,6 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
         </div>
       </div>
 
-      {/* 2段目: 集計の出し分け（remaining-work-design.md §30） */}
-      <div className="toolbar-options no-print" role="group" aria-label="表示の切り替え">
-        <label className="toolbar-option">
-          <input type="checkbox" checked={showDailyTally} onChange={(e) => setShowDailyTally(e.target.checked)} />
-          日ごとの集計（縦）
-        </label>
-        <label className="toolbar-option" title={isWeek ? '週表示では期間の集計の列は出ません' : undefined}>
-          <input
-            type="checkbox"
-            checked={showPeriodTally}
-            onChange={(e) => setShowPeriodTally(e.target.checked)}
-            disabled={isWeek}
-          />
-          期間の集計（横）
-        </label>
-      </div>
 
       {isWeek && (
         <div className="week-nav no-print">
