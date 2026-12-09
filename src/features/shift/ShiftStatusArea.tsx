@@ -5,7 +5,9 @@ import {
   Save,
   TriangleAlert,
 } from 'lucide-react'
+import { useState } from 'react'
 import NightTargetPanel from './NightTargetPanel'
+import { groupViolations } from './violationGroups'
 import CandidatesPanel from '../generate/CandidatesPanel'
 import type { ShiftGrid } from './useShiftGrid'
 
@@ -44,7 +46,11 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
     effectiveAssignments,
     checkResult,
     handleAdopt,
+    jumpToViolation,
   } = g
+  // 違反の一覧のまとめ方（§33）
+  const [groupBy, setGroupBy] = useState<'staff' | 'day'>('staff')
+  const groups = checkResult.items ? groupViolations(checkResult.items, groupBy, staffList) : null
   return (
     <>
       {editLocked && (
@@ -140,7 +146,42 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
               {showViolationList ? '一覧を閉じる' : '違反の一覧を表示'}
             </button>
           </p>
-          {showViolationList && (
+          {showViolationList && groups && (
+            <div className="violation-list">
+              <div className="violation-group-bar">
+              <div className="view-toggle" role="group" aria-label="一覧のまとめ方">
+                <button type="button" className={groupBy === 'staff' ? 'active' : ''} onClick={() => setGroupBy('staff')}>
+                  職員別
+                </button>
+                <button type="button" className={groupBy === 'day' ? 'active' : ''} onClick={() => setGroupBy('day')}>
+                  日別
+                </button>
+              </div>
+                <span className="muted violation-hint">クリックすると、表のそのマスへ移動します</span>
+              </div>
+              {groups.map((grp) => (
+                <div key={grp.key} className="violation-group">
+                  <h4>{grp.title}</h4>
+                  <ul>
+                    {grp.items.map((it, i) => (
+                      <li key={i} className={it.kind === 'hard' ? 'hard' : 'soft'}>
+                        <button
+                          type="button"
+                          className="violation-link"
+                          onClick={() => jumpToViolation(it.staffId, it.day)}
+                          disabled={!it.staffId && !it.day}
+                        >
+                          <span className={`violation-kind ${it.kind}`}>{it.kind === 'hard' ? '必須' : '推奨'}</span>
+                          {it.text}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+          {showViolationList && !groups && (
             <div className="violation-list">
               {checkResult.hard.length > 0 && (
                 <>

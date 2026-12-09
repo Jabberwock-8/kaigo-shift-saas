@@ -32,3 +32,74 @@
   line-height: 1.6;
 }
 
+
+/* 違反の一覧のまとめ方・クリックでそのマスへ（§33） */
+.violation-group-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.violation-group-bar .view-toggle button {
+  font-size: 0.78rem;
+  padding: 2px 10px;
+  min-height: 26px;
+}
+
+.violation-hint {
+  margin-left: 10px;
+  font-size: 0.75rem;
+}
+
+.violation-group h4 {
+  margin: 8px 0 2px;
+  font-size: 0.82rem;
+}
+
+.violation-group ul {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.violation-link {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.violation-link:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+}
+
+.violation-link:disabled {
+  cursor: default;
+}
+
+.violation-kind {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.violation-kind.hard {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.violation-kind.soft {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}

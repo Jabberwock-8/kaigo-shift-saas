@@ -47,12 +47,25 @@ function hoverRule(day: string | null): string {
 export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
   const { jobTypes } = useMasters()
   const hoverStyleRef = useRef<HTMLStyleElement>(null)
+  // 違反のあるマスの説明は、すぐ出る吹き出しにする（title は1秒ほど待つため。§33）
+  const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null)
+  const tipCellRef = useRef<Element | null>(null)
   function handleHover(e: React.MouseEvent) {
     const cell = (e.target as HTMLElement).closest('[data-day]')
     if (hoverStyleRef.current) hoverStyleRef.current.textContent = hoverRule(cell?.getAttribute('data-day') ?? null)
+    const tipCell = (e.target as HTMLElement).closest('td[data-tip]')
+    if (tipCell !== tipCellRef.current) {
+      tipCellRef.current = tipCell
+      if (tipCell) {
+        const rect = tipCell.getBoundingClientRect()
+        setTip({ text: tipCell.getAttribute('data-tip') ?? '', left: rect.left, top: rect.bottom + 4 })
+      } else setTip(null)
+    }
   }
   function clearHover() {
     if (hoverStyleRef.current) hoverStyleRef.current.textContent = ''
+    tipCellRef.current = null
+    setTip(null)
   }
   const {
     shiftPatterns,
@@ -90,6 +103,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
     setBulkMsg,
     applyCellEdits,
     undoLast,
+    jumpTarget,
   } = g
 
   // マスの選択・コピー・貼り付け・フィルハンドル・消す・元に戻す（§32）。r = 職員の行の番号、c = 表示中の日の番号
@@ -166,6 +180,31 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
   function focusGrid() {
     gridScrollRef.current?.focus({ preventScroll: true })
   }
+
+  // 違反の一覧からそのマスへ飛ぶ（§33）。そのマスを選び、見える位置までスクロールして少しの間光らせる。
+  // 職員だけの違反はその職員の名前の欄、日だけの違反はその日の最初の職員のマス。
+  // 週表示から月表示に切り替わる途中は、その日が表に出てから動く
+  const jumpDoneRef = useRef(0)
+  useEffect(() => {
+    if (!jumpTarget || jumpDoneRef.current === jumpTarget.seq) return
+    const r = jumpTarget.staffId ? rowIds.indexOf(jumpTarget.staffId) : 0
+    const c = jumpTarget.day != null ? visibleDays.indexOf(jumpTarget.day) : 0
+    if (r < 0 || c < 0) return
+    jumpDoneRef.current = jumpTarget.seq
+    setAnchor({ r, c })
+    setFocus({ r, c })
+    const codeEl = gridScrollRef.current?.querySelector<HTMLElement>(`[data-cell="${r}-${c}"]`)
+    const target = jumpTarget.day != null ? codeEl?.closest('td') : codeEl?.closest('tr')?.querySelector('td.namecol')
+    if (!target) return
+    target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
+    target.classList.remove('jump-flash')
+    void (target as HTMLElement).offsetWidth
+    target.classList.add('jump-flash')
+    gridScrollRef.current?.focus({ preventScroll: true })
+    const t = window.setTimeout(() => target.classList.remove('jump-flash'), 1800)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTarget, visibleDays.length])
 
   function handleGridKeyDown(e: React.KeyboardEvent) {
     if (!focus || !anchor) return
@@ -282,6 +321,11 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
         </div>
       )}
       <style ref={hoverStyleRef} />
+      {tip && (
+        <div className="cell-tip no-print" role="tooltip" style={{ left: tip.left, top: tip.top }}>
+          {tip.text}
+        </div>
+      )}
       {staffList.length > 0 && shiftPatterns.length > 0 && (
         <div
           className="grid-scroll no-print"
@@ -438,7 +482,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                         .join(' ')
                       const title = cellMsgs.length > 0 ? cellMsgs.join('\n') : undefined
                       return (
-                        <td key={d} className={cellClass} title={title} data-day={d}>
+                        <td key={d} className={cellClass} data-tip={title} data-day={d}>
                           <div className="cell-wrap">
                             <div
                               className="cell-code"

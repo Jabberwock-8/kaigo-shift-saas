@@ -147,6 +147,8 @@ export function useShiftGrid() {
     setUndoCount(undoStackRef.current.length)
   }
   const [showViolationList, setShowViolationList] = useState(false)
+  // 違反の一覧からそのマスへ飛ぶ（§33）。seq は同じマスを続けて押しても動くように
+  const [jumpTarget, setJumpTarget] = useState<{ staffId?: string; day?: number; seq: number } | null>(null)
   const [showTimeproModal, setShowTimeproModal] = useState(false)
   const [showSubmissionModal, setShowSubmissionModal] = useState(false)
   const [timeproPatternMap, setTimeproPatternMap] = useState<Record<string, TimeproPatternMapEntry>>({})
@@ -741,7 +743,16 @@ export function useShiftGrid() {
   }
 
 
+  /** 違反の一覧からそのマスへ飛ぶ（§33）。週表示でその日が表示外なら月表示に切り替える */
+  function jumpToViolation(staffId: string | undefined, day: number | undefined) {
+    if (!staffId && !day) return
+    if (isWeek && day && !visibleDays.includes(day)) setViewMode('month')
+    setJumpTarget((cur) => ({ staffId, day, seq: (cur?.seq ?? 0) + 1 }))
+  }
+
   return {
+    jumpTarget,
+    jumpToViolation,
     applyCellEdits,
     undoLast,
     undoCount,

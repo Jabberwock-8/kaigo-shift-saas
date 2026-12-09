@@ -10,7 +10,7 @@ import { akeAllowsConsecutiveNights, akeRequiresOffNextDay, PREV_TAIL_DAYS } fro
 import { resolveLimits } from './limits'
 import { gridViewFor } from './gridRows'
 import { ruleAppliesToDate } from './ruleMatch'
-import type { CheckInput, CheckResult, PatternWithId, RuleWithId, StaffWithId } from './types'
+import type { CheckInput, CheckResult, PatternWithId, ViolationItem, RuleWithId, StaffWithId } from './types'
 
 /**
  * ルール1件・1日分を評価するための文脈。
@@ -175,6 +175,16 @@ export function checkMonth(input: CheckInput): CheckResult {
     if (!cellMessages[staffId][day]) cellMessages[staffId][day] = []
     cellMessages[staffId][day].push(msg)
   }
+  // 違反ごとの職員・日（一覧からそのマスへ飛ぶため。§33）。hard / soft の文字列の一覧は従来どおり
+  const items: ViolationItem[] = []
+  const addHard = (text: string, staffId?: string, day?: number) => {
+    hard.push(text)
+    items.push({ kind: 'hard', text, staffId, day })
+  }
+  const addSoft = (text: string, staffId?: string, day?: number) => {
+    soft.push(text)
+    items.push({ kind: 'soft', text, staffId, day })
+  }
   const addStaffMsg = (staffId: string, msg: string) => {
     if (!staffMessages[staffId]) staffMessages[staffId] = []
     staffMessages[staffId].push(msg)
@@ -234,15 +244,15 @@ export function checkMonth(input: CheckInput): CheckResult {
       if (settings.nightMode === 'ake') {
         if (p0?.isNight && !(p1?.isNight && akeAllowsConsecutiveNights(settings))) {
           if (p1?.category !== 'afterNight') {
-            hard.push(`${s.name}: 1日 夜勤翌日は「${akeCode}」が必要（前月末の夜勤）`)
+            addHard(`${s.name}: 1日 夜勤翌日は「${akeCode}」が必要（前月末の夜勤）`, s.id, 1)
             addCell(s.id, 1, `夜勤翌日は${akeCode}が必要（前月末の夜勤）`)
           } else if (akeRequiresOffNextDay(settings) && daysInMonth >= 2 && p2?.category !== 'off') {
-            hard.push(`${s.name}: 2日 ${akeCode}の翌日は「休」が必要`)
+            addHard(`${s.name}: 2日 ${akeCode}の翌日は「休」が必要`, s.id, 2)
             addCell(s.id, 2, `${akeCode}の翌日は休が必要`)
           }
         }
         if (pm1?.isNight && p0?.category === 'afterNight' && akeRequiresOffNextDay(settings) && p1?.category !== 'off') {
-          hard.push(`${s.name}: 1日 ${akeCode}の翌日は「休」が必要（前月末の夜勤）`)
+          addHard(`${s.name}: 1日 ${akeCode}の翌日は「休」が必要（前月末の夜勤）`, s.id, 1)
           addCell(s.id, 1, `${akeCode}の翌日は休が必要（前月末の夜勤）`)
         }
       } else if (settings.nightMode === 'direct' && p0?.isNight) {
@@ -250,7 +260,7 @@ export function checkMonth(input: CheckInput): CheckResult {
         let e = 0
         while (e + 1 <= daysInMonth && patAt(e + 1)?.isNight) e++
         if (e + 1 <= daysInMonth && patAt(e + 1)?.isWork) {
-          hard.push(`${s.name}: ${e + 1}日 夜勤翌日は休みが必要（前月末の夜勤）`)
+          addHard(`${s.name}: ${e + 1}日 夜勤翌日は休みが必要（前月末の夜勤）`, s.id, e + 1)
           addCell(s.id, e + 1, '夜勤翌日は休みが必要（前月末の夜勤）')
         }
       }
@@ -266,7 +276,7 @@ export function checkMonth(input: CheckInput): CheckResult {
         consecutive++
 
         if (limits.maxConsecutive != null && consecutive > limits.maxConsecutive) {
-          hard.push(`${s.name}: 連続勤務が上限${limits.maxConsecutive}日を超過（${d}日時点）`)
+          addHard(`${s.name}: 連続勤務が上限${limits.maxConsecutive}日を超過（${d}日時点）`, s.id, d)
           addCell(s.id, d, `連続勤務が上限${limits.maxConsecutive}日を超過`)
         }
 
@@ -278,13 +288,13 @@ export function checkMonth(input: CheckInput): CheckResult {
           (pattern.category === 'afterNight' && !!patAt(d - 1)?.isNight) ||
           (!!settings.nightPrecedingPatternId && pattern.id === settings.nightPrecedingPatternId && nextIsNight)
         if (allowed && allowed.length > 0 && !allowed.includes(pattern.id) && !comesWithNight) {
-          hard.push(`${s.name}: ${d}日 対応外の勤務（${pattern.label}）`)
+          addHard(`${s.name}: ${d}日 対応外の勤務（${pattern.label}）`, s.id, d)
           addCell(s.id, d, '対応外の勤務')
         }
 
         const weekday = weekdayOf(yearMonth, d)
         if ((wc.fixedOffWeekdays ?? []).includes(weekday)) {
-          hard.push(`${s.name}: ${d}日 固定休みの曜日に勤務`)
+          addHard(`${s.name}: ${d}日 固定休みの曜日に勤務`, s.id, d)
           addCell(s.id, d, '固定休みの曜日に勤務')
         }
 
@@ -295,7 +305,7 @@ export function checkMonth(input: CheckInput): CheckResult {
             const cap = settings.shiftConsecutiveCaps[pid]
             if (consecutiveByPattern[pid] > cap) {
               const capLabel = patternById.get(pid)?.label ?? pid
-              hard.push(`${s.name}: ${capLabel}の連続が上限${cap}日を超過（${d}日時点）`)
+              addHard(`${s.name}: ${capLabel}の連続が上限${cap}日を超過（${d}日時点）`, s.id, d)
               addCell(s.id, d, `${capLabel}の連続が上限${cap}日を超過`)
             }
           } else {
@@ -312,7 +322,7 @@ export function checkMonth(input: CheckInput): CheckResult {
         const prevPattern = patAt(d - 1)
         if (!prevPattern?.isNight && prevPattern?.id !== settings.nightPrecedingPatternId) {
           const preCode = patternById.get(settings.nightPrecedingPatternId)?.code ?? '決まった勤務'
-          hard.push(`${s.name}: ${d - 1}日 夜勤の前日は「${preCode}」が必要`)
+          addHard(`${s.name}: ${d - 1}日 夜勤の前日は「${preCode}」が必要`, s.id, d - 1)
           addCell(s.id, d - 1, `夜勤の前日は${preCode}が必要`)
         }
       }
@@ -323,7 +333,7 @@ export function checkMonth(input: CheckInput): CheckResult {
         if (pattern?.category === 'afterNight' && (d > 1 || tailKnown)) {
           const prevPattern = patAt(d - 1)
           if (!prevPattern?.isNight) {
-            hard.push(`${s.name}: ${d}日 夜勤なしの「${akeCode}」`)
+            addHard(`${s.name}: ${d}日 夜勤なしの「${akeCode}」`, s.id, d)
             addCell(s.id, d, `夜勤なしの${akeCode}`)
           }
         }
@@ -332,19 +342,19 @@ export function checkMonth(input: CheckInput): CheckResult {
           if (nextPattern?.isNight && akeAllowsConsecutiveNights(settings)) {
             // 夜勤の連続中。明は連続の最後の夜勤の翌日で確かめる
           } else if (d + 1 <= daysInMonth && nextPattern?.category !== 'afterNight') {
-            hard.push(`${s.name}: ${d + 1}日 夜勤翌日は「${akeCode}」が必要`)
+            addHard(`${s.name}: ${d + 1}日 夜勤翌日は「${akeCode}」が必要`, s.id, d + 1)
             addCell(s.id, d + 1, `夜勤翌日は${akeCode}が必要`)
           } else if (akeRequiresOffNextDay(settings) && d + 2 <= daysInMonth) {
             const next2Pattern = patAt(d + 2)
             if (next2Pattern?.category !== 'off') {
-              hard.push(`${s.name}: ${d + 2}日 ${akeCode}の翌日は「休」が必要`)
+              addHard(`${s.name}: ${d + 2}日 ${akeCode}の翌日は「休」が必要`, s.id, d + 2)
               addCell(s.id, d + 2, `${akeCode}の翌日は休が必要`)
             }
           } else if (d + 2 <= daysInMonth) {
             const next2Id = idAt(d + 2)
             if (next2Id && settings.nightAvoidPatternIdsAfter2.includes(next2Id)) {
               const avoidLabel = patternById.get(next2Id)?.label ?? next2Id
-              hard.push(`${s.name}: ${d + 2}日 夜勤の2日後に${avoidLabel}は避ける`)
+              addHard(`${s.name}: ${d + 2}日 夜勤の2日後に${avoidLabel}は避ける`, s.id, d + 2)
               addCell(s.id, d + 2, `夜勤の2日後に${avoidLabel}は避ける`)
             }
           }
@@ -359,13 +369,13 @@ export function checkMonth(input: CheckInput): CheckResult {
           if (e + 1 <= daysInMonth) {
             const nextPattern = patAt(e + 1)
             if (nextPattern?.isWork) {
-              hard.push(`${s.name}: ${e + 1}日 夜勤翌日は休みが必要`)
+              addHard(`${s.name}: ${e + 1}日 夜勤翌日は休みが必要`, s.id, e + 1)
               addCell(s.id, e + 1, '夜勤翌日は休みが必要')
             } else if (e + 2 <= daysInMonth) {
               const next2Id = idAt(e + 2)
               if (next2Id && settings.nightAvoidPatternIdsAfter2.includes(next2Id)) {
                 const avoidLabel = patternById.get(next2Id)?.label ?? next2Id
-                hard.push(`${s.name}: ${e + 2}日 夜勤の2日後に${avoidLabel}は避ける`)
+                addHard(`${s.name}: ${e + 2}日 夜勤の2日後に${avoidLabel}は避ける`, s.id, e + 2)
                 addCell(s.id, e + 2, `夜勤の2日後に${avoidLabel}は避ける`)
               }
             }
@@ -386,11 +396,11 @@ export function checkMonth(input: CheckInput): CheckResult {
             if (gap < settings.minRestHours) {
               const msg = `${s.name}: ${d}〜${d + 1}日 休息時間が${gap.toFixed(1)}時間しかありません（${p1.label} ${p1.endTime}終業→${p2.label} ${p2.startTime}出勤）`
               if (settings.treatRestHoursAsHard !== false) {
-                hard.push(msg)
+                addHard(msg, s.id, d)
                 addCell(s.id, d, '休息時間不足')
                 addCell(s.id, d + 1, '休息時間不足')
               } else {
-                soft.push(msg)
+                addSoft(msg, s.id, d)
               }
             }
           }
@@ -400,17 +410,17 @@ export function checkMonth(input: CheckInput): CheckResult {
 
     if (limits.targetWorkdays != null && workCount < limits.targetWorkdays) {
       const msg = `必要出勤日数(${limits.targetWorkdays}日)に届いていません（現在${workCount}日）`
-      hard.push(`${s.name}: ${msg}`)
+      addHard(`${s.name}: ${msg}`, s.id)
       addStaffMsg(s.id, msg)
     }
     if (limits.maxWorkdays != null && workCount > limits.maxWorkdays) {
       const msg = `最大勤務日数(${limits.maxWorkdays}日)を超過（現在${workCount}日）`
-      hard.push(`${s.name}: ${msg}`)
+      addHard(`${s.name}: ${msg}`, s.id)
       addStaffMsg(s.id, msg)
     }
     if (limits.maxNights != null && nightCount > limits.maxNights) {
       const msg = `夜勤上限(${limits.maxNights}回)を超過（現在${nightCount}回）`
-      hard.push(`${s.name}: ${msg}`)
+      addHard(`${s.name}: ${msg}`, s.id)
       addStaffMsg(s.id, msg)
     }
   }
@@ -425,7 +435,7 @@ export function checkMonth(input: CheckInput): CheckResult {
         if (pa && pa === pb && isWorkPattern(pa)) {
           const nameA = staffById.get(c.staffIdA)?.name ?? '?'
           const nameB = staffById.get(c.staffIdB)?.name ?? '?'
-          hard.push(`${d}日: 相性×の${nameA}と${nameB}が同一シフト`)
+          addHard(`${d}日: 相性×の${nameA}と${nameB}が同一シフト`, c.staffIdA, d)
           addCell(c.staffIdA, d, '相性×ペアと同一シフト')
           addCell(c.staffIdB, d, '相性×ペアと同一シフト')
         }
@@ -449,10 +459,11 @@ export function checkMonth(input: CheckInput): CheckResult {
       if (!violation) continue
       const msg = `${d}日: ${violation.message}`
       if (r.kind === 'hard') {
-        hard.push(msg)
+        // 職員が決まる条件（その人の勤務など）は最初の職員、人数の条件は日だけ
+        addHard(msg, violation.cells?.[0]?.staffId, d)
         violation.cells?.forEach((c) => addCell(c.staffId, c.day, violation.message))
       } else {
-        soft.push(msg)
+        addSoft(msg, undefined, d)
       }
     }
   }
@@ -462,6 +473,7 @@ export function checkMonth(input: CheckInput): CheckResult {
     staffMessages,
     hard,
     soft,
+    items,
     hardCount: hard.length,
     softCount: soft.length,
   }

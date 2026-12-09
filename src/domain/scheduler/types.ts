@@ -56,6 +56,14 @@ export interface CellViolation {
   message: string
 }
 
+/** 違反1件（§33）。職員や日に結び付かない違反では、無い方が undefined */
+export interface ViolationItem {
+  kind: 'hard' | 'soft'
+  text: string
+  staffId?: string
+  day?: number
+}
+
 export interface CheckResult {
   /** staffId -> 日 -> そのセルの違反メッセージ一覧 */
   cellMessages: Record<string, Record<number, string[]>>
@@ -63,6 +71,8 @@ export interface CheckResult {
   staffMessages: Record<string, string[]>
   hard: string[]
   soft: string[]
+  /** 違反ごとの必須／推奨・職員・日（一覧からそのマスへ飛ぶため。§33）。古い結果には無い */
+  items?: ViolationItem[]
   hardCount: number
   softCount: number
 }

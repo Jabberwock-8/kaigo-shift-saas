@@ -3,7 +3,7 @@
  *
  * 接続情報は .env.development（dev）/ .env.production（prod）から読み込む（どちらもコミット済み。秘密情報ではない）。
  * すべて揃っていない間は初期化せず、firebaseStatus.configured = false になる。
- * Phase 0 の App.tsx は「設定済みかどうか」の表示だけに使う。
+ * App.tsx は未設定のとき案内を出し、isDevEnvironment で試験用（dev）の帯を出す（A5）。
  */
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
