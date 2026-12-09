@@ -68,6 +68,22 @@ import { staffShownInMonth } from '../../lib/staffUtils'
  */
 type StaffWithId = Staff & { id: string }
 
+/** 表の表示の好み（集計の出し分け）。読めない・書けないときは表示あり（§30） */
+function readGridPref(key: string): boolean {
+  try {
+    return localStorage.getItem(`shiftMaker.grid.${key}`) !== '0'
+  } catch {
+    return true
+  }
+}
+function writeGridPref(key: string, v: boolean) {
+  try {
+    localStorage.setItem(`shiftMaker.grid.${key}`, v ? '1' : '0')
+  } catch {
+    // 覚えられなくても、その画面を開いている間は切り替わる
+  }
+}
+
 export function useShiftGrid() {
   const { user } = useAuth()
   const { appUser, selectedFacilityId, facilities } = useFacility()
@@ -130,6 +146,17 @@ export function useShiftGrid() {
   const [fitToScreen, setFitToScreen] = useState(false)
   // ツールバーのドロップダウンメニュー（出力／その他）。1段化のため二次操作を集約する
   const [openMenu, setOpenMenu] = useState<'export' | 'misc' | null>(null)
+  // 集計の出し分け（remaining-work-design.md §30）。その PC のブラウザに覚える。読めなければ表示あり
+  const [showDailyTally, setShowDailyTallyState] = useState(() => readGridPref('dailyTally'))
+  const [showPeriodTally, setShowPeriodTallyState] = useState(() => readGridPref('periodTally'))
+  function setShowDailyTally(v: boolean) {
+    setShowDailyTallyState(v)
+    writeGridPref('dailyTally', v)
+  }
+  function setShowPeriodTally(v: boolean) {
+    setShowPeriodTallyState(v)
+    writeGridPref('periodTally', v)
+  }
   const toolbarRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -631,6 +658,10 @@ export function useShiftGrid() {
 
 
   return {
+    showDailyTally,
+    setShowDailyTally,
+    showPeriodTally,
+    setShowPeriodTally,
     user,
     appUser,
     selectedFacilityId,

@@ -533,3 +533,99 @@ td.wish-cell.clickable:hover {
   line-height: 1.3;
   color: var(--color-text-muted);
 }
+
+/* ------------------------------------------------------------------
+   シフト表のツールバーを小さく（remaining-work-design.md §30）。
+   1段目: 見出し・月の切り替え・今月・月/週、右にアイコンの下に小さな文字のボタン。2段目: 集計の出し分け
+   ------------------------------------------------------------------ */
+.page-header.shift-toolbar {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.page-header.shift-toolbar h2 {
+  font-size: 1.05rem;
+}
+
+.shift-toolbar.page-header .header-actions button {
+  font-size: 0.82rem;
+  padding: 4px 10px;
+  min-height: 32px;
+}
+
+.shift-toolbar .month-nav-label {
+  font-size: 0.95rem;
+}
+
+/* アイコンの下に小さな文字 */
+.shift-toolbar.page-header .header-actions button.tool-btn {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 58px;
+  min-height: 44px;
+  padding: 4px 8px;
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+
+.shift-toolbar .tool-btn .ico {
+  margin-right: 0;
+}
+
+.shift-toolbar .tool-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.shift-toolbar .tool-label .ico-after {
+  margin-left: 2px;
+}
+
+/* 2段目のチェックボックス */
+.toolbar-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0 0 12px;
+}
+
+.toolbar-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.toolbar-option:has(input:checked) {
+  border-color: var(--color-primary-border-soft);
+  background: var(--color-primary-softer);
+  color: var(--color-primary-dark);
+}
+
+.toolbar-option:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 日ごとの集計を表の上に置き、見出し（thead）ごと上に残す */
+.grid-scroll table.shift-grid thead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
+.grid-scroll table.shift-grid thead tr.tally-row td {
+  background-color: var(--color-surface-subtle);
+}
+
+.grid-scroll table.shift-grid thead tr.tally-row:last-child td {
+  border-bottom: 2px solid var(--color-border-strong);
+}

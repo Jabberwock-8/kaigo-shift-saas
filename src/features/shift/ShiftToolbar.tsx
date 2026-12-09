@@ -65,10 +65,14 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
     handleGenerate,
     handleExportExcel,
     handleClearAllLocks,
+    showDailyTally,
+    setShowDailyTally,
+    showPeriodTally,
+    setShowPeriodTally,
   } = g
   return (
     <>
-      <div className="page-header no-print">
+      <div className="page-header shift-toolbar no-print">
         <h2>シフト表</h2>
         <div className="header-actions toolbar" ref={toolbarRef}>
           {/* 月の切り替えをひとまとまりに（改善指示書 D4） */}
@@ -118,7 +122,7 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
               週
             </button>
           </div>
-          <button type="button" onClick={() => setFitToScreen((v) => !v)}>
+          <button type="button" className="tool-btn" onClick={() => setFitToScreen((v) => !v)}>
             {fitToScreen ? <Minimize2 className="ico" size={16} aria-hidden="true" /> : <Maximize2 className="ico" size={16} aria-hidden="true" />}
             {fitToScreen ? '実寸に戻す' : '画面に収める'}
           </button>
@@ -126,7 +130,7 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
           {isAdmin && (
             <button
               type="button"
-              className={editLocked && !tempUnlocked ? 'edit-lock-on' : undefined}
+              className={`tool-btn${editLocked && !tempUnlocked ? ' edit-lock-on' : ''}`}
               onClick={() => {
                 if (!editLocked) setEditLockModal('lock')
                 else if (!tempUnlocked) setEditLockModal('unlock')
@@ -150,10 +154,13 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
               aria-haspopup="menu"
               aria-expanded={openMenu === 'export'}
               onClick={() => setOpenMenu((m) => (m === 'export' ? null : 'export'))}
+              className="tool-btn"
             >
               <Upload className="ico" size={16} aria-hidden="true" />
-              出力
-              <ChevronDown className="ico-after" size={14} aria-hidden="true" />
+              <span className="tool-label">
+                出力
+                <ChevronDown className="ico-after" size={12} aria-hidden="true" />
+              </span>
             </button>
             {openMenu === 'export' && (
               <div className="toolbar-menu no-print" role="menu">
@@ -215,10 +222,13 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
                 aria-haspopup="menu"
                 aria-expanded={openMenu === 'misc'}
                 onClick={() => setOpenMenu((m) => (m === 'misc' ? null : 'misc'))}
+                className="tool-btn"
               >
                 <Ellipsis className="ico" size={16} aria-hidden="true" />
-                その他
-                <ChevronDown className="ico-after" size={14} aria-hidden="true" />
+                <span className="tool-label">
+                  その他
+                  <ChevronDown className="ico-after" size={12} aria-hidden="true" />
+                </span>
               </button>
               {openMenu === 'misc' && (
                 <div className="toolbar-menu no-print" role="menu">
@@ -267,7 +277,7 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
           {/* パターン生成は右端の主ボタン（改善指示書 D4） */}
           {canEditMonth && (
             <>
-              <button type="button" className="primary" onClick={() => void handleGenerate()} disabled={generating}>
+              <button type="button" className="primary tool-btn" onClick={() => void handleGenerate()} disabled={generating}>
                 {!generating && <Zap className="ico" size={16} aria-hidden="true" />}
                 {!generating
                   ? 'パターン生成'
@@ -283,6 +293,23 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
             </>
           )}
         </div>
+      </div>
+
+      {/* 2段目: 集計の出し分け（remaining-work-design.md §30） */}
+      <div className="toolbar-options no-print" role="group" aria-label="表示の切り替え">
+        <label className="toolbar-option">
+          <input type="checkbox" checked={showDailyTally} onChange={(e) => setShowDailyTally(e.target.checked)} />
+          日ごとの集計（縦）
+        </label>
+        <label className="toolbar-option" title={isWeek ? '週表示では期間の集計の列は出ません' : undefined}>
+          <input
+            type="checkbox"
+            checked={showPeriodTally}
+            onChange={(e) => setShowPeriodTally(e.target.checked)}
+            disabled={isWeek}
+          />
+          期間の集計（横）
+        </label>
       </div>
 
       {isWeek && (

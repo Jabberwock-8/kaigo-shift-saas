@@ -17,10 +17,11 @@
   padding: 18px 12px;
 }
 
-/* 折りたたんだとき（アイコンだけ。D3） */
+/* 折りたたんだとき（アイコンだけ。D3）。表を広く使えるよう細く（2026-12-09） */
 .sidebar.collapsed {
-  width: 68px;
-  padding: 18px 10px;
+  width: 52px;
+  padding: 14px 6px;
+  gap: 14px;
   align-items: center;
 }
 
@@ -138,8 +139,8 @@
 
 .sidebar.collapsed .navbtn {
   justify-content: center;
-  width: 44px;
-  min-height: 44px;
+  width: 38px;
+  min-height: 38px;
   padding: 0;
 }
 

@@ -70,7 +70,11 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
     employmentTypes,
     settings,
     days,
+    showDailyTally,
+    showPeriodTally,
   } = g
+  // 期間の集計（右端の勤務ごとの回数と換算の列）は、月表示でチェックがあるときだけ（§30）
+  const showSum = !isWeek && showPeriodTally
 
   // 列の見た目（改善指示書 D4）。今日は表示中の月が今月のときだけ
   const todayDay = yearMonth === currentYearMonth() ? new Date().getDate() : null
@@ -141,18 +145,43 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                     </th>
                   )
                 })}
-                {!isWeek &&
+                {showSum &&
                   summaryPatterns.map((p) => (
                     <th key={p.id} className="sumcol">
                       {p.code}
                     </th>
                   ))}
-                {!isWeek && (
+                {showSum && (
                   <th className="sumcol" title="常勤換算（実労働時間 ÷ 常勤の所定労働時間）">
-                    常勤換算
+                    換算
                   </th>
                 )}
               </tr>
+              {/* 日ごとの集計は表の上（見出しと一緒に上に残る。§30）。印刷用の表は下のまま */}
+              {showDailyTally && workPatterns.map((p) => (
+                <tr key={p.id} className="tally-row">
+                  <td className="namecol">{p.code} 計</td>
+                  {visibleDays.map((d) => {
+                    const need = demandFor(rules, yearMonth, d)[p.id]
+                    const actual = actualCountFor(p.id, d)
+                    if (need == null) {
+                      const deficit = shiftGroupDeficitPatternIds(rules, yearMonth, d, (id) => actualCountFor(id, d))
+                      return (
+                        <td key={d} className={[colClass(d), deficit.has(p.id) ? 'tally-short' : ''].filter(Boolean).join(' ') || undefined} data-day={d}>
+                          {actual}
+                        </td>
+                      )
+                    }
+                    return (
+                      <td key={d} className={[colClass(d), actual < need ? 'tally-short' : ''].filter(Boolean).join(' ') || undefined} data-day={d}>
+                        {actual}/{need}
+                      </td>
+                    )
+                  })}
+                  {showSum && summaryPatterns.map((sp) => <td key={sp.id} className="sumcol" />)}
+                  {showSum && <td className="sumcol" />}
+                </tr>
+              ))}
             </thead>
             <tbody>
               <tr className="event-row">
@@ -174,8 +203,8 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                     </td>
                   )
                 })}
-                {!isWeek && summaryPatterns.map((p) => <td key={p.id} className="sumcol" />)}
-                {!isWeek && <td className="sumcol" />}
+                {showSum && summaryPatterns.map((p) => <td key={p.id} className="sumcol" />)}
+                {showSum && <td className="sumcol" />}
               </tr>
               {staffList.map((staff) => {
                 const staffMsgs = checkResult.staffMessages[staff.id] ?? []
@@ -262,7 +291,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                         </td>
                       )
                     })}
-                    {!isWeek && summaryPatterns.map((p) => {
+                    {showSum && summaryPatterns.map((p) => {
                       const count = dayList.filter((d) => staffAssignments[String(d)] === p.id).length
                       return (
                         <td
@@ -274,7 +303,7 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                         </td>
                       )
                     })}
-                    {!isWeek && <td className="sumcol">{fteFor(staff.id)?.toFixed(1) ?? ''}</td>}
+                    {showSum && <td className="sumcol">{fteFor(staff.id)?.toFixed(1) ?? ''}</td>}
                   </tr>
                   {staff.traits?.includes('生活相談員') && (
                     <tr key={`${staff.id}-secondary`} className="secondary-role-row">
@@ -309,37 +338,13 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                           </td>
                         )
                       })}
-                      {!isWeek && summaryPatterns.map((p) => <td key={p.id} className="sumcol" />)}
-                      {!isWeek && <td className="sumcol" />}
+                      {showSum && summaryPatterns.map((p) => <td key={p.id} className="sumcol" />)}
+                      {showSum && <td className="sumcol" />}
                     </tr>
                   )}
                   </Fragment>
                 )
               })}
-              {workPatterns.map((p) => (
-                <tr key={p.id} className="tally-row">
-                  <td className="namecol">{p.code} 計</td>
-                  {visibleDays.map((d) => {
-                    const need = demandFor(rules, yearMonth, d)[p.id]
-                    const actual = actualCountFor(p.id, d)
-                    if (need == null) {
-                      const deficit = shiftGroupDeficitPatternIds(rules, yearMonth, d, (id) => actualCountFor(id, d))
-                      return (
-                        <td key={d} className={[colClass(d), deficit.has(p.id) ? 'tally-short' : ''].filter(Boolean).join(' ') || undefined} data-day={d}>
-                          {actual}
-                        </td>
-                      )
-                    }
-                    return (
-                      <td key={d} className={[colClass(d), actual < need ? 'tally-short' : ''].filter(Boolean).join(' ') || undefined} data-day={d}>
-                        {actual}/{need}
-                      </td>
-                    )
-                  })}
-                  {!isWeek && summaryPatterns.map((sp) => <td key={sp.id} className="sumcol" />)}
-                  {!isWeek && <td className="sumcol" />}
-                </tr>
-              ))}
             </tbody>
           </table>
           </div>
