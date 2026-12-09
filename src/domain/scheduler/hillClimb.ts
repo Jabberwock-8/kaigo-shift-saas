@@ -17,7 +17,7 @@ import {
   workCountOf,
 } from './gridUtils'
 import { resolveLimits } from './limits'
-import { scoreGrid } from './score'
+import { scoreGrid, scoreTotalExact } from './score'
 import type { AssignmentGrid, GenerateInput } from './types'
 import type { GenerationProfile } from './defaults'
 import { nowOf, randomInt, rngOf } from './random'
@@ -66,11 +66,24 @@ export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: G
     return current - 1 < target
   }
 
+  // 比べる点数。新: 丸めない総合点（小さな改善も採る。§34）、旧: 整数に丸めた総合点
+  const exact = input.config.engine.typeSpreadByWindow !== false
+  const totalOf = (view?: ReturnType<typeof makeGridView>) =>
+    exact ? scoreTotalExact(input, grid, profile, view) : scoreGrid(input, grid, profile, view).total
   const evaluate = () => {
     if (input.stats) input.stats.hillClimbEvaluations++
     const chk = checkMonth(makeCheckInput(grid, input))
-    const sc = scoreGrid(input, grid, profile).total
+    const sc = totalOf()
     return { hardCount: chk.hardCount, total: sc }
+  }
+
+  const typeSwap = input.config.engine.typeSpreadByWindow !== false
+  /** 種類の入れ替えで動かせる勤務（日中の勤務で、ロック・夜勤の前日の決まった勤務でない） */
+  const movableDayWork = (staffId: string, day: number): string | undefined => {
+    const pid = getCell(grid, staffId, day)
+    if (!pid || !isDayWorkPattern(patternById.get(pid))) return undefined
+    if (isLocked(staffId, day) || isPreNightCell(grid, settings, patternById, staffId, day)) return undefined
+    return pid
   }
 
   if (input.stats) input.stats.hillClimbRuns++
@@ -87,7 +100,7 @@ export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: G
       revert()
       return
     }
-    const total = scoreGrid(input, grid, profile, view).total
+    const total = totalOf(view)
     if (hardCount < current.hardCount || total > current.total) {
       current = { hardCount, total }
       return
@@ -130,6 +143,33 @@ export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: G
       evalMove(() => {
         setCell(grid, p.id, d, offPattern.id)
         setCell(grid, p.id, d2, s2)
+      })
+      continue
+    }
+
+    if (typeSwap && roll >= 0.65 && roll < 0.77) {
+      // 2人・2日で勤務の種類を入れ替える（2026-12-09。remaining-work-design.md §34）。
+      // Aさん: d1 が X・d2 が Y、Bさん: d1 が Y・d2 が X のとき、AさんとBさんの d1・d2 を入れ替える。
+      // どの日も勤務の種類ごとの人数は変わらず、各自の勤務の種類ごとの回数も変わらない。変わるのは「いつ入るか」だけで、
+      // 「前半は B1、後半は M1」のような固まりをならす（ほかの手では、回数の公平さを一度崩さないと動かせなかった）
+      const a = staff[randomInt(rnd, staff.length)]
+      const d2 = 1 + randomInt(rnd, daysInMonth)
+      if (!a || d === d2) continue
+      const x = movableDayWork(a.id, d)
+      const y = movableDayWork(a.id, d2)
+      if (!x || !y || x === y) continue
+      const partners = staff.filter((b) => b.id !== a.id && movableDayWork(b.id, d) === y && movableDayWork(b.id, d2) === x)
+      if (!partners.length) continue
+      const b = partners[randomInt(rnd, partners.length)]
+      setCell(grid, a.id, d, y)
+      setCell(grid, a.id, d2, x)
+      setCell(grid, b.id, d, x)
+      setCell(grid, b.id, d2, y)
+      evalMove(() => {
+        setCell(grid, a.id, d, x)
+        setCell(grid, a.id, d2, y)
+        setCell(grid, b.id, d, y)
+        setCell(grid, b.id, d2, x)
       })
       continue
     }

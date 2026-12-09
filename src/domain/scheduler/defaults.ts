@@ -48,6 +48,13 @@ export interface GenerationConfig {
     restPenalty: number
     /** 休みが連続している職員を優先的に選ぶための、連続休み1日あたりの優先度ボーナス（週単位の偏り緩和） */
     offStreakBonusWeight: number
+    /**
+     * 勤務の種類が月の前半・後半に固まらないよう、近くの日（前後数日）に同じ勤務が入っている人・勤務を後回しにする
+     * （2026-12-09。§34）。false で旧挙動（月全体の回数と、決まった週の中の重なりだけを見る）。保存済みの設定に無ければ true
+     */
+    typeSpreadByWindow?: boolean
+    /** 上の「近くの日の同じ勤務」1回あたりの重み（勤務日数◯日分に相当） */
+    typeNearbyWeight: number
     /** 「配置しない」「N名以下」を配置時点でブロックするか。想定外が起きた施設だけ false で旧挙動へ戻せる */
     enforceDayPatternCaps: boolean
     /**
@@ -103,6 +110,8 @@ export const GENERATION_DEFAULTS_V1: GenerationConfig = {
     typeCountWeight: 0.8,
     restPenalty: 20,
     offStreakBonusWeight: 4,
+    typeSpreadByWindow: true,
+    typeNearbyWeight: 1.5,
     enforceDayPatternCaps: true,
     preferShiftWeight: 4,
     enforceTraitPairs: true,

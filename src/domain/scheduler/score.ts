@@ -238,6 +238,7 @@ function spreadScore(input: GenerateInput, rd: RowReader, coeffs: GenerationConf
   let spreadN = 0
   let typeDevSum = 0
   let typeDevN = 0
+  const byThirds = input.config.engine.typeSpreadByWindow !== false
 
   for (const s of staff) {
     const chunks: { work: number; days: number }[] = []
@@ -270,21 +271,44 @@ function spreadScore(input: GenerateInput, rd: RowReader, coeffs: GenerationConf
       spreadN++
     }
     const numWeeks = chunks.length
-    Object.values(typeWeekly).forEach((arr) => {
-      let total = 0
-      for (let i = 0; i < numWeeks; i++) total += arr[i] ?? 0
-      if (total < 2) return
-      const rate = totalDays ? total / totalDays : 0
-      let dev = 0
-      for (let i = 0; i < numWeeks; i++) dev += Math.abs((arr[i] ?? 0) - rate * chunks[i].days)
-      typeDevSum += dev / total
-      typeDevN++
-    })
+    if (byThirds) {
+      // 勤務の種類が月の前半・後半に固まらないかを、月を3つ（1〜10日・11〜20日・21日〜）に分けて見る
+      // （決まった週だけだと「前半は B1、後半は M1」のような固まりを見逃していた。2026-12-09。§34）
+      const typeThirds = new Map<string, [number, number, number]>()
+      for (let d = 1; d <= daysInMonth; d++) {
+        const pid = row[d]
+        if (!pid || !patternById.get(pid)?.isWork) continue
+        const t = typeThirds.get(pid) ?? [0, 0, 0]
+        t[d <= 10 ? 0 : d <= 20 ? 1 : 2]++
+        typeThirds.set(pid, t)
+      }
+      const lens = [10, 10, daysInMonth - 20]
+      for (const t of typeThirds.values()) {
+        const total = t[0] + t[1] + t[2]
+        if (total < 2) continue
+        let dev = 0
+        for (let i = 0; i < 3; i++) dev += Math.abs(t[i] - (total * lens[i]) / daysInMonth)
+        typeDevSum += dev / total
+        typeDevN++
+      }
+    } else {
+      Object.values(typeWeekly).forEach((arr) => {
+        let total = 0
+        for (let i = 0; i < numWeeks; i++) total += arr[i] ?? 0
+        if (total < 2) return
+        const rate = totalDays ? total / totalDays : 0
+        let dev = 0
+        for (let i = 0; i < numWeeks; i++) dev += Math.abs((arr[i] ?? 0) - rate * chunks[i].days)
+        typeDevSum += dev / total
+        typeDevN++
+      })
+    }
   }
 
   const overallSpread = spreadN ? Math.max(0, 100 - (spreadDevSum / spreadN) * coeffs.overallK) : 100
   const typeSpread = typeDevN ? Math.max(0, 100 - (typeDevSum / typeDevN) * coeffs.typeK) : 100
-  return Math.round(overallSpread * coeffs.overallWeight + typeSpread * coeffs.typeWeight)
+  // 丸めは呼び出し側（scoreGrid）で行う。探索（scoreTotalExact）は丸めずに比べる
+  return overallSpread * coeffs.overallWeight + typeSpread * coeffs.typeWeight
 }
 
 /** 対象月の必要人数に対する充足率（0〜100）。デモ表示用（旧版 fulfillRate 相当） */
@@ -300,6 +324,34 @@ export function fulfillmentRate(input: GenerateInput, assignments: AssignmentGri
     }
   }
   return need ? Math.round((met / need) * 100) : 100
+}
+
+/**
+ * 探索（hillClimb）で比べるための、丸めない総合点（2026-12-09。remaining-work-design.md §34）。
+ * scoreGrid の総合点は整数に丸めるため、ばらつきなど重みの小さい指標の小さな改善が「同点」になり、探索で採られなかった。
+ * 表示・保存する点数（scoreGrid）は変えない
+ */
+export function scoreTotalExact(
+  input: GenerateInput,
+  assignments: AssignmentGrid,
+  profile: GenerationProfile,
+  gridView?: GridView,
+): number {
+  const coeffs = input.config.score
+  const view = gridViewFor(gridView, assignments, input.daysInMonth, input.staff)
+  const rd = view.read
+  const w = profile.weights
+  const totalWeight = w.fair + w.comp + w.wish + w.soft + w.interval + w.spread
+  if (!totalWeight) return 0
+  return (
+    (fairScoreRaw(input, rd, coeffs.fair) * w.fair +
+      compScoreRaw(input, view, coeffs.comp) * w.comp +
+      wishScore(input, rd) * w.wish +
+      softScore(input, view) * w.soft +
+      intervalScore(input, rd, coeffs.interval) * w.interval +
+      spreadScore(input, rd, coeffs.spread) * w.spread) /
+    totalWeight
+  )
 }
 
 /** 6指標＋総合スコアを計算する（旧版 scoreGrid 相当） */
@@ -319,7 +371,7 @@ export function scoreGrid(
   const wish = wishScore(input, rd)
   const soft = softScore(input, view)
   const interval = intervalScore(input, rd, coeffs.interval)
-  const spread = spreadScore(input, rd, coeffs.spread)
+  const spread = Math.round(spreadScore(input, rd, coeffs.spread))
 
   const w = profile.weights
   const totalWeight = w.fair + w.comp + w.wish + w.soft + w.interval + w.spread

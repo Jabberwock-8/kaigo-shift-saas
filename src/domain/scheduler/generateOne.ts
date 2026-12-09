@@ -195,6 +195,18 @@ function fillMustWorkDays(
   }
 }
 
+/**
+ * その職員の、d の前後 radius 日（d は除く）に入っている同じ勤務の数。勤務の種類が月の前半・後半に固まらないよう、
+ * 近い日に同じ勤務が多い人・勤務を後回しにするために使う（2026-12-09。remaining-work-design.md §34）
+ */
+function nearbySameType(grid: AssignmentGrid, staffId: string, patternId: string, d: number, radius: number, daysInMonth: number): number {
+  let n = 0
+  for (let e = Math.max(1, d - radius); e <= Math.min(daysInMonth, d + radius); e++) {
+    if (e !== d && getCell(grid, staffId, e) === patternId) n++
+  }
+  return n
+}
+
 function fillMinimumWorkdays(grid: AssignmentGrid, input: GenerateInput) {
   const { staff, employmentTypes, settings, daysInMonth, shiftPatterns, monthlyMaxDaysOverride, lockedCells } = input
   const rnd = rngOf(input)
@@ -206,6 +218,7 @@ function fillMinimumWorkdays(grid: AssignmentGrid, input: GenerateInput) {
   const prefEnd = parseTimeToHours(settings.preferredFillTimeRange.end)
   const chunkSize = 7
   const weekOf = (d: number) => Math.floor((d - 1) / chunkSize)
+  const byWindow = input.config.engine.typeSpreadByWindow !== false
 
   for (const s of staff) {
     const limits = resolveLimits(
@@ -266,14 +279,11 @@ function fillMinimumWorkdays(grid: AssignmentGrid, input: GenerateInput) {
           const lowA = patternById.get(a)?.lowFillPriority ? 1 : 0
           const lowB = patternById.get(b)?.lowFillPriority ? 1 : 0
           if (lowA !== lowB) return lowA - lowB
-          const scoreA =
-            timeDistance(patternById.get(a), prefStart, prefEnd) +
-            (weekTypeCount[`${wk}:${a}`] ?? 0) * 1.5 +
-            staffRuleAdjust(s.id, d, a, input)
-          const scoreB =
-            timeDistance(patternById.get(b), prefStart, prefEnd) +
-            (weekTypeCount[`${wk}:${b}`] ?? 0) * 1.5 +
-            staffRuleAdjust(s.id, d, b, input)
+          // 同じ勤務の重なりは、旧: 1〜7日・8〜14日…の決まった週の中だけ。新: その日の前後3日（週の境目でも固まらない）
+          const sameA = byWindow ? nearbySameType(grid, s.id, a, d, 3, daysInMonth) : (weekTypeCount[`${wk}:${a}`] ?? 0)
+          const sameB = byWindow ? nearbySameType(grid, s.id, b, d, 3, daysInMonth) : (weekTypeCount[`${wk}:${b}`] ?? 0)
+          const scoreA = timeDistance(patternById.get(a), prefStart, prefEnd) + sameA * 1.5 + staffRuleAdjust(s.id, d, a, input)
+          const scoreB = timeDistance(patternById.get(b), prefStart, prefEnd) + sameB * 1.5 + staffRuleAdjust(s.id, d, b, input)
           return scoreA - scoreB
         })
         for (const patternId of sortedTypes) {
@@ -401,6 +411,7 @@ export function generateOne(input: GenerateInput, profile: GenerationProfile): C
 
   // 3. 日中割当
   const dayPatternIds = shiftPatterns.filter((p) => isDayWorkPattern(p)).map((p) => p.id)
+  const typeByWindow = config.engine.typeSpreadByWindow !== false
   for (let d = 1; d <= daysInMonth; d++) {
     const dem = demandFor(rules, yearMonth, d)
     for (const patternId of dayPatternIds) {
@@ -418,6 +429,8 @@ export function generateOne(input: GenerateInput, profile: GenerationProfile): C
                 priority:
                   workCountOf(grid, s.id, daysInMonth, patternById) +
                   typeCountOf(grid, s.id, patternId, daysInMonth) * config.engine.typeCountWeight +
+                  // 前後5日に同じ勤務が入っている人は後回し（勤務の種類が前半・後半に固まらないように。§34）
+                  (typeByWindow ? nearbySameType(grid, s.id, patternId, d, 5, daysInMonth) * config.engine.typeNearbyWeight : 0) +
                   restPenaltyFor(grid, s.id, d, patternId, patternById, settings.minRestHours, config.engine.restPenalty) -
                   consecutiveOffStreakBefore(grid, s.id, d, patternById) * config.engine.offStreakBonusWeight +
                   prefer,
