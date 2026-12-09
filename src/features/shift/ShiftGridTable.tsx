@@ -1,3 +1,4 @@
+import { employmentShort, jobShort } from './staffBadges'
 import { useRef } from 'react'
 import { useMasters } from '../../context/MastersContext'
 import { currentYearMonth } from '../../lib/dateUtils'
@@ -84,21 +85,28 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
       .filter(Boolean)
       .join(' ')
   }
-  const jobLabelById = new Map(jobTypes.map((j) => [j.id, j.label]))
-  /** 名前の下に出す「雇用区分・職種」と「勤務日数/必要日数」（必要日数が無い人は日数だけ） */
+  const jobById = new Map(jobTypes.map((j) => [j.id, j]))
+  /** 名前の欄に出す雇用区分・職種（正式名と短い表示）と「勤務日数/必要日数」（必要日数が無い人は日数だけ。§31） */
   function staffMeta(staff: (typeof staffList)[number]) {
     const emp = employmentTypes.find((e) => e.id === staff.employmentTypeId)?.label
-    const jobs = staffJobTypeIds(staff)
-      .map((id) => jobLabelById.get(id))
-      .filter(Boolean)
-      .join('・')
+    const jobList = staffJobTypeIds(staff)
+      .map((id) => jobById.get(id))
+      .filter((j): j is NonNullable<typeof j> => !!j)
+    const jobs = jobList.map((j) => j.label).join('・')
     const row = effectiveAssignments[staff.id] ?? {}
     const work = dayList.filter((d) => patternById.get(row[String(d)] ?? '')?.isWork).length
     const target = staff.excludeFromGeneration
       ? null
       : resolveLimits(staff, employmentTypes.find((e) => e.id === staff.employmentTypeId), settings, schedule?.monthlyMaxDaysOverride?.[staff.id], days)
           .targetWorkdays
-    return { label: [emp, jobs].filter(Boolean).join('・'), work, target }
+    return {
+      label: [emp, jobs].filter(Boolean).join('・'),
+      empShort: employmentShort(emp),
+      jobShort: jobShort(jobList[0]),
+      moreJobs: Math.max(0, jobList.length - 1),
+      work,
+      target,
+    }
   }
 
   return (
@@ -212,34 +220,41 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                 return (
                   <Fragment key={staff.id}>
                   <tr>
-                    <td className="namecol" title={staffMsgs.join('\n') || undefined}>
-                      {(() => {
-                        const meta = staffMeta(staff)
-                        return (
-                          <>
-                            <div className="name-line">
-                              <span className="name-text">
-                                {staff.name}
-                                {staff.active === false && <span className="muted">（無効）</span>}
-                                {staffMsgs.length > 0 && (
-                                  <span className="warn">
-                                    {' '}
-                                    <TriangleAlert className="ico" size={14} aria-label="この職員に違反があります" />
-                                  </span>
-                                )}
+                    {(() => {
+                      const meta = staffMeta(staff)
+                      // マウスを乗せると、氏名・雇用区分・職種の正式名と違反の内容が出る（名前が長いと「…」で省略するため。§31）
+                      const title = [
+                        `${staff.name}${staff.active === false ? '（無効）' : ''}`,
+                        meta.label,
+                        meta.target != null ? `勤務日数 ${meta.work}日 ／ 必要日数 ${meta.target}日` : `勤務日数 ${meta.work}日`,
+                        ...staffMsgs,
+                      ]
+                        .filter(Boolean)
+                        .join('\n')
+                      return (
+                        <td className="namecol" title={title}>
+                          <div className="name-line">
+                            <span className="name-text">
+                              {staff.name}
+                              {staff.active === false && <span className="muted">（無効）</span>}
+                            </span>
+                            {staffMsgs.length > 0 && (
+                              <TriangleAlert className="name-warn" size={14} aria-label="この職員に違反があります" />
+                            )}
+                            {meta.empShort && <span className="name-badge emp">{meta.empShort}</span>}
+                            {meta.jobShort && (
+                              <span className="name-badge job">
+                                {meta.jobShort}
+                                {meta.moreJobs > 0 && `+${meta.moreJobs}`}
                               </span>
-                              <span
-                                className={`name-count${meta.target != null && meta.work < meta.target ? ' short' : ''}`}
-                                title={meta.target != null ? `勤務日数 ${meta.work}日 ／ 必要日数 ${meta.target}日` : `勤務日数 ${meta.work}日`}
-                              >
-                                {meta.target != null ? `${meta.work}/${meta.target}` : `${meta.work}日`}
-                              </span>
-                            </div>
-                            {meta.label && <div className="name-meta">{meta.label}</div>}
-                          </>
-                        )
-                      })()}
-                    </td>
+                            )}
+                            <span className={`name-count${meta.target != null && meta.work < meta.target ? ' short' : ''}`}>
+                              {meta.target != null ? `${meta.work}/${meta.target}` : `${meta.work}日`}
+                            </span>
+                          </div>
+                        </td>
+                      )
+                    })()}
                     {visibleDays.map((d) => {
                       const patternId = staffAssignments[String(d)] ?? ''
                       const locked = !previewCandidate && (schedule?.locks?.[staff.id]?.[String(d)] ?? false)
