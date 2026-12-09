@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { ShiftPattern, Staff } from '../../types/models'
 
 type StaffWithId = Staff & { id: string }
@@ -11,51 +10,58 @@ interface Props {
   daysInMonth: number
 }
 
-/**
- * 夜勤回数の目標対比パネル（P5）。`nightShiftTarget` を設定している職員がいる場合のみ表示する。
- * 実績が目標を超えていれば danger 色、下回っていれば warn 色（旧版と同様）。
- * 場所を取るため既定は折りたたみ（未達・超過の人数だけの1行サマリ）にし、
- * トグルで全員分の一覧を展開する。開閉はアニメーションなしの即時切替。
- */
-export default function NightTargetPanel({ staffList, shiftPatterns, assignments, daysInMonth }: Props) {
-  const [open, setOpen] = useState(false)
-  const nightPatternIds = new Set(shiftPatterns.filter((p) => p.isNight).map((p) => p.id))
-  const targets = staffList.filter((s) => s.workConditions?.nightShiftTarget != null)
-  if (targets.length === 0) return null
+export interface NightTargetRow {
+  staff: StaffWithId
+  target: number
+  actual: number
+  diff: number
+}
 
-  const rows = targets.map((s) => {
-    const target = s.workConditions!.nightShiftTarget!
-    let actual = 0
-    for (let d = 1; d <= daysInMonth; d++) {
-      if (nightPatternIds.has(assignments[s.id]?.[String(d)] ?? '')) actual++
-    }
-    return { staff: s, target, actual, diff: actual - target }
-  })
+/** 夜勤回数の目標がある職員ごとの実績。目標のある職員がいなければ空 */
+export function nightTargetRows({ staffList, shiftPatterns, assignments, daysInMonth }: Props): NightTargetRow[] {
+  const nightPatternIds = new Set(shiftPatterns.filter((p) => p.isNight).map((p) => p.id))
+  return staffList
+    .filter((s) => s.workConditions?.nightShiftTarget != null)
+    .map((s) => {
+      const target = s.workConditions!.nightShiftTarget!
+      let actual = 0
+      for (let d = 1; d <= daysInMonth; d++) {
+        if (nightPatternIds.has(assignments[s.id]?.[String(d)] ?? '')) actual++
+      }
+      return { staff: s, target, actual, diff: actual - target }
+    })
+}
+
+/**
+ * 夜勤回数の目標対比（P5）。実績が目標を超えていれば danger 色、下回っていれば warn 色（旧版と同様）。
+ * 2026-12-10: 違反の件数と同じ1列の帯に並べるため、帯の中の要約（NightTargetSummary）と、
+ * 開いたときの全員分の一覧（NightTargetList）に分けた（ShiftStatusArea が並べる）
+ */
+export function NightTargetSummary({ rows, open, onToggle }: { rows: NightTargetRow[]; open: boolean; onToggle: () => void }) {
   const underCount = rows.filter((r) => r.diff < 0).length
   const overCount = rows.filter((r) => r.diff > 0).length
+  return (
+    <span className="status-part">
+      <span className="night-target-title">夜勤回数</span>
+      <span className="night-target-summary">
+        {underCount === 0 && overCount === 0 ? (
+          <span className="ok">全員が目標どおり</span>
+        ) : (
+          <>
+            {underCount > 0 && <span className="warn">未達 {underCount}名</span>}
+            {underCount > 0 && overCount > 0 && <span>・</span>}
+            {overCount > 0 && <span className="danger">超過 {overCount}名</span>}
+          </>
+        )}
+      </span>
+      <button type="button" className="link-btn" onClick={onToggle}>
+        {open ? '一覧を閉じる' : '一覧を表示'}
+      </button>
+    </span>
+  )
+}
 
-  if (!open) {
-    return (
-      <div className="night-target-panel no-print">
-        <span className="night-target-title">夜勤回数</span>
-        <span className="night-target-summary">
-          {underCount === 0 && overCount === 0 ? (
-            <span className="ok">全員が目標どおり</span>
-          ) : (
-            <>
-              {underCount > 0 && <span className="warn">未達 {underCount}名</span>}
-              {underCount > 0 && overCount > 0 && <span>・</span>}
-              {overCount > 0 && <span className="danger">超過 {overCount}名</span>}
-            </>
-          )}
-        </span>
-        <button type="button" className="link-btn" onClick={() => setOpen(true)}>
-          一覧を表示
-        </button>
-      </div>
-    )
-  }
-
+export function NightTargetList({ rows }: { rows: NightTargetRow[] }) {
   return (
     <div className="night-target-panel no-print">
       <span className="night-target-title">夜勤回数</span>
@@ -68,9 +74,6 @@ export default function NightTargetPanel({ staffList, shiftPatterns, assignments
           </span>
         )
       })}
-      <button type="button" className="link-btn" onClick={() => setOpen(false)}>
-        閉じる
-      </button>
     </div>
   )
 }

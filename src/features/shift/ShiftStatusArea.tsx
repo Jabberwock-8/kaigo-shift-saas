@@ -6,7 +6,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useState } from 'react'
-import NightTargetPanel from './NightTargetPanel'
+import { NightTargetList, NightTargetSummary, nightTargetRows } from './NightTargetPanel'
 import { groupViolations } from './violationGroups'
 import CandidatesPanel from '../generate/CandidatesPanel'
 import type { ShiftGrid } from './useShiftGrid'
@@ -51,6 +51,10 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
   // 違反の一覧のまとめ方（§33）
   const [groupBy, setGroupBy] = useState<'staff' | 'day'>('staff')
   const groups = checkResult.items ? groupViolations(checkResult.items, groupBy, staffList) : null
+  // 違反の件数と夜勤回数を1列の帯に並べる（2026-12-10・ユーザー要望）
+  const [nightOpen, setNightOpen] = useState(false)
+  const nightRows = loading ? [] : nightTargetRows({ staffList, shiftPatterns, assignments: effectiveAssignments, daysInMonth: days })
+  const showViolations = !loading && !mastersLoading && (checkResult.hardCount > 0 || checkResult.softCount > 0)
   return (
     <>
       {editLocked && (
@@ -119,34 +123,32 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
         </p>
       )}
 
-      {!loading && (
-        <NightTargetPanel
-          staffList={staffList}
-          shiftPatterns={shiftPatterns}
-          assignments={effectiveAssignments}
-          daysInMonth={days}
-        />
+      {(showViolations || nightRows.length > 0) && (
+        <div className="status-strip no-print">
+          {showViolations && (
+            <span className="status-part">
+              {checkResult.hardCount > 0 && (
+                <span className="warn">
+                  <TriangleAlert className="ico" size={16} aria-hidden="true" />
+                  必須条件の違反 {checkResult.hardCount}件
+                </span>
+              )}
+              {checkResult.softCount > 0 && <span className="muted">推奨条件の未達 {checkResult.softCount}件</span>}
+              <button type="button" className="link-btn" onClick={() => setShowViolationList((v) => !v)}>
+                {showViolationList ? '違反の一覧を閉じる' : '違反の一覧を表示'}
+              </button>
+            </span>
+          )}
+          {nightRows.length > 0 && (
+            <NightTargetSummary rows={nightRows} open={nightOpen} onToggle={() => setNightOpen((v) => !v)} />
+          )}
+        </div>
       )}
+      {nightOpen && nightRows.length > 0 && <NightTargetList rows={nightRows} />}
 
-      {!loading && !mastersLoading && (checkResult.hardCount > 0 || checkResult.softCount > 0) && (
+      {showViolations && showViolationList && (
         <div className="no-print" style={{ marginBottom: 10 }}>
-          <p style={{ marginBottom: showViolationList ? 8 : 0 }}>
-            {checkResult.hardCount > 0 && (
-              <span className="warn" style={{ marginRight: 12 }}>
-                <TriangleAlert className="ico" size={16} aria-hidden="true" />
-                必須条件の違反 {checkResult.hardCount}件
-              </span>
-            )}
-            {checkResult.softCount > 0 && (
-              <span className="muted" style={{ marginRight: 12 }}>
-                推奨条件の未達 {checkResult.softCount}件
-              </span>
-            )}
-            <button type="button" className="link-btn" onClick={() => setShowViolationList((v) => !v)}>
-              {showViolationList ? '一覧を閉じる' : '違反の一覧を表示'}
-            </button>
-          </p>
-          {showViolationList && groups && (
+          {groups && (
             <div className="violation-list">
               <div className="violation-group-bar">
               <div className="view-toggle" role="group" aria-label="一覧のまとめ方">
@@ -181,7 +183,7 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
               ))}
             </div>
           )}
-          {showViolationList && !groups && (
+          {!groups && (
             <div className="violation-list">
               {checkResult.hard.length > 0 && (
                 <>
