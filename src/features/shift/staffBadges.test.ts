@@ -17,10 +17,20 @@ describe('employmentShort', () => {
 })
 
 describe('jobShort', () => {
-  it('略称があれば略称、無ければ表示名の頭の2文字（略称が空白だけのときも頭の2文字）', () => {
-    expect(jobShort({ label: 'サービス管理責任者', shortLabel: 'サビ管' })).toBe('サビ管')
-    expect(jobShort({ label: '生活支援員' })).toBe('生活')
-    expect(jobShort({ label: '生活支援員', shortLabel: '  ' })).toBe('生活')
+  it('略称があれば略称（決まった略称より優先）', () => {
+    expect(jobShort({ label: 'サービス管理責任者', shortLabel: 'サ管' })).toBe('サ管')
     expect(jobShort(undefined)).toBe('')
+  })
+  it('略称が空なら、よく使う職種名の決まった略称', () => {
+    expect(jobShort({ label: 'サービス管理責任者' })).toBe('サビ管')
+    expect(jobShort({ label: 'サービス管理責任者', shortLabel: '  ' })).toBe('サビ管')
+    expect(jobShort({ label: '生活支援員' })).toBe('支援員')
+    expect(jobShort({ label: '准看護師' })).toBe('准看')
+    expect(jobShort({ label: '看護師' })).toBe('看護')
+    expect(jobShort({ label: '児童発達支援管理責任者' })).toBe('児発管')
+    expect(jobShort({ label: '常勤 看護師' })).toBe('看護')
+  })
+  it('どれにも当たらなければ表示名の頭の2文字', () => {
+    expect(jobShort({ label: '送迎ドライバー' })).toBe('送迎')
   })
 })

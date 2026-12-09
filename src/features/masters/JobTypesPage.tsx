@@ -66,7 +66,7 @@ export default function JobTypesPage() {
     <section className="card">
       <h2>職種</h2>
       <p className="muted" style={{ marginTop: -4 }}>
-        「略称」はシフト表の名前の欄に出す短い名前です（例: サービス管理責任者 → サビ管）。空欄なら表示名の頭の2文字を出します。
+        「略称」はシフト表の名前の欄に出す短い名前です（例: サービス管理責任者 → サビ管）。空欄なら、よく使う職種名（サービス管理責任者・生活支援員・看護師など）は決まった略称を、それ以外は表示名の頭の2文字を出します。
       </p>
       {loading && <p className="muted">読み込み中…</p>}
       {error && <p className="warn">{error}</p>}
@@ -74,7 +74,7 @@ export default function JobTypesPage() {
         <thead>
           <tr>
             <th>表示名</th>
-            <th title="シフト表の名前の欄に出す短い名前。空欄なら表示名の頭の2文字">略称（シフト表）</th>
+            <th title="シフト表の名前の欄に出す短い名前。空欄なら、よく使う職種名は決まった略称、それ以外は表示名の頭の2文字">略称（シフト表）</th>
             <th>並び順</th>
             {isAdmin && <th></th>}
           </tr>
