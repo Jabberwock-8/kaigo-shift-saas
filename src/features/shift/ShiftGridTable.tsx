@@ -403,13 +403,14 @@ export default function ShiftGridTable({ g }: { g: ShiftGrid }) {
                             {staffMsgs.length > 0 && (
                               <TriangleAlert className="name-warn" size={14} aria-label="この職員に違反があります" />
                             )}
-                            {meta.empShort && <span className="name-badge emp">{meta.empShort}</span>}
-                            {meta.jobShort && (
-                              <span className="name-badge job">
-                                {meta.jobShort}
-                                {meta.moreJobs > 0 && `+${meta.moreJobs}`}
-                              </span>
-                            )}
+                            {/* 雇用区分・職種の枠は幅を決めて、無い人も同じ幅を空けて縦の列をそろえる（2026-12-09 ユーザー要望） */}
+                            <span className={`name-badge emp${meta.empShort ? '' : ' blank'}`} aria-hidden={!meta.empShort}>
+                              {meta.empShort}
+                            </span>
+                            <span className={`name-badge job${meta.jobShort ? '' : ' blank'}`} aria-hidden={!meta.jobShort}>
+                              {meta.jobShort}
+                              {meta.moreJobs > 0 && <span className="name-badge-more">+{meta.moreJobs}</span>}
+                            </span>
                             <span className={`name-count${meta.target != null && meta.work < meta.target ? ' short' : ''}`}>
                               {meta.target != null ? `${meta.work}/${meta.target}` : `${meta.work}日`}
                             </span>

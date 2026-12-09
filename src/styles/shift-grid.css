@@ -559,6 +559,32 @@ td.wish-cell.clickable:hover {
   border: 1px solid var(--color-border);
 }
 
+/* 縦の列をそろえる: 雇用区分は1文字分、職種は4文字分の決まった幅（はみ出す分は「…」。マウスを乗せると正式名） */
+.name-badge.emp {
+  width: 18px;
+  padding: 0;
+}
+
+.name-badge.job {
+  width: calc(4em + 8px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: inline-block;
+  line-height: 16px;
+  text-align: center;
+}
+
+.name-badge-more {
+  margin-left: 1px;
+  font-size: 0.9em;
+}
+
+/* 雇用区分・職種が無い人も、同じ幅を空けておく */
+.name-badge.blank {
+  visibility: hidden;
+}
+
 .name-count {
   flex-shrink: 0;
   min-width: 34px;
