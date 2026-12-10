@@ -110,7 +110,8 @@ function safeName(s: string) {
 
 export function backupFileName(facilityName: string, yearMonth: string, now: Date) {
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`
-  return `施設データ_${safeName(facilityName)}_${yearMonth}採択_${stamp}.json`
+  // 同じ月の複数の採択を同じ分に再試行しても、指定フォルダの先のファイルを上書きしない。
+  return `施設データ_${safeName(facilityName)}_${yearMonth}採択_${stamp}_${crypto.randomUUID()}.json`
 }
 
 function download(blob: Blob, fileName: string) {
@@ -132,7 +133,8 @@ export async function saveFacilityBackup(
   yearMonth: string,
   useFolder: boolean,
 ): Promise<{ fileName: string; savedTo: string }> {
-  const data = await exportFacilityData(facilityId)
+  // 切断中の不完全なキャッシュを保存済みとせず、接続後にバックアップだけやり直せるようにする。
+  const data = await exportFacilityData(facilityId, 'server')
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
   const fileName = backupFileName(facilityName, yearMonth, new Date())
 
