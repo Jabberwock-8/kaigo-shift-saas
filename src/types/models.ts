@@ -313,7 +313,16 @@ export interface ScheduleGenerationMeta {
   generatedAt: unknown | null
 }
 
-/** facilityId/schedules/{yearMonth} の中身。Phase 3a では assignments / locks のみ使用 */
+/** 採択は確定済みで、続きの処理を再開できる状態。 */
+export interface PendingAdoption {
+  candidateId: string
+  candidateIds: string[]
+  label?: string
+  cleanupPending: boolean
+  backupPending: boolean
+}
+
+/** facilityId/schedules/{yearMonth} の中身。 */
 export interface Schedule {
   yearMonth: string
   daysInMonth: number
@@ -329,6 +338,7 @@ export interface Schedule {
   /** 日(1始まりの文字列) -> 行事・予定のテキスト（P5） */
   events?: Record<string, string>
   generationMeta?: ScheduleGenerationMeta
+  pendingAdoptions?: Record<string, PendingAdoption>
   revision?: number
   /** 勤務表の編集ロック（月ごと・パスワード付き）。無ければ編集できる。remaining-work-design.md §17 */
   editLock?: ScheduleEditLock

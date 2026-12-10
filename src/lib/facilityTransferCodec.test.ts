@@ -105,4 +105,20 @@ describe('planImport: 読み込み後はファイルと同じ状態になる', (
     const [write] = planImport(file, {}).writes
     expect((write.data.updatedAt as Timestamp).isEqual(at)).toBe(true)
   })
+
+  it('採択の後処理と希望休の版は復元せず、読み込み先にしかない月の版も保持する', () => {
+    const month = '2026-09'
+    const assignments = { s1: { '1': 'day' } }
+    const file = roundTrip(makeFile({
+      schedules: { [month]: { assignments, pendingAdoptions: {
+        a: { candidateId: 'a', candidateIds: ['a', 'b'], cleanupPending: true, backupPending: true },
+      } } },
+      settings: { shiftRules: { minRestHours: 11 }, ['wishRevision_' + month]: { revision: 3 } },
+    }))
+    const plan = planImport(file, { settings: ['wishRevision_' + month, 'wishRevision_2026-10'] })
+    expect(plan.writes).toHaveLength(2)
+    expect(plan.writes).toContainEqual({ collection: 'schedules', id: month, data: { assignments } })
+    expect(plan.writes).toContainEqual({ collection: 'settings', id: 'shiftRules', data: { minRestHours: 11 } })
+    expect(plan.deletes).toEqual([])
+  })
 })

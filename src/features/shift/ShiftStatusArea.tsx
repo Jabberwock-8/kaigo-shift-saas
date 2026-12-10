@@ -34,6 +34,10 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
     adoptingId,
     genError,
     backupMsg,
+    pendingAdoptions,
+    runningIds,
+    stepErrors,
+    retryAdoptionStep,
     bulkMsg,
     showViolationList,
     setShowViolationList,
@@ -79,6 +83,31 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
       )}
       {genError && <p className="warn no-print">{genError}</p>}
       {genNotice && <p className="muted no-print">{genNotice}</p>}
+      {pendingAdoptions.map((entry) => {
+        const id = entry.candidateId
+        const busy = loading || runningIds.includes(id)
+        return (
+          <div key={id} className="no-print" role="status">
+            <strong>採択済み　{entry.label ?? '勤務案'}（{id.slice(-6)}）</strong>
+            {entry.cleanupPending && (
+              <p>
+                採択した回の候補整理が未完了です。{stepErrors[id]?.cleanup}
+                <button type="button" className="link-btn" disabled={busy} onClick={() => void retryAdoptionStep(entry, 'cleanup')}>
+                  候補整理を再試行
+                </button>
+              </p>
+            )}
+            {entry.backupPending && (
+              <p>
+                バックアップの完了を確認できていません。再度書き出す場合は、再試行時点の施設データを使います。{stepErrors[id]?.backup}
+                <button type="button" className="link-btn" disabled={busy} onClick={() => void retryAdoptionStep(entry, 'backup')}>
+                  バックアップを再試行
+                </button>
+              </p>
+            )}
+          </div>
+        )
+      })}
       {backupMsg && (
         <p className="muted no-print">
           <Save className="ico" size={16} aria-hidden="true" />
@@ -114,7 +143,7 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
       {previewCandidate && canEditMonth && (
         <p className="no-print preview-banner">
           プレビュー中: {previewCandidate.label}（未確定）
-          <button type="button" className="link-btn" onClick={() => void handleAdopt(previewCandidate)}>
+          <button type="button" className="link-btn" disabled={adoptingId !== null || generating} onClick={() => void handleAdopt(previewCandidate)}>
             この案を採択
           </button>
           <button type="button" className="link-btn" onClick={() => setPreviewId(null)}>

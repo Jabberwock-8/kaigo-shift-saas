@@ -8,18 +8,24 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
+  increment,
   setDoc,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore'
 import { db, firebaseStatus } from './firebase'
+import { wishRevisionId } from './adoptionWishes'
 import {
   TRANSFER_COLLECTIONS,
   TRANSFER_FORMAT,
   TRANSFER_VERSION,
   encodeDoc,
+  isTransferDocument,
   planImport,
+  transferableFields,
   type FacilityTransferFile,
   type TransferCollection,
   type TransferDocs,
@@ -39,16 +45,19 @@ function isPermissionDenied(e: unknown) {
 }
 
 /** 施設1つ分のデータを、ファイルに書き出せる形でまとめる */
-export async function exportFacilityData(facilityId: string): Promise<FacilityTransferFile> {
+export async function exportFacilityData(facilityId: string, source: 'default' | 'server' = 'default'): Promise<FacilityTransferFile> {
   const fdb = requireDb()
-  const facilitySnap = await getDoc(doc(fdb, 'facilities', facilityId))
+  const readFacility = source === 'server' ? getDocFromServer : getDoc
+  const readCollection = source === 'server' ? getDocsFromServer : getDocs
+  const facilitySnap = await readFacility(doc(fdb, 'facilities', facilityId))
   if (!facilitySnap.exists()) throw new Error('施設が見つかりません。')
   const facility = facilitySnap.data() as Facility
 
   const collections = {} as Record<TransferCollection, TransferDocs>
   for (const name of TRANSFER_COLLECTIONS) {
-    const snap = await getDocs(collection(fdb, 'facilities', facilityId, name))
-    collections[name] = Object.fromEntries(snap.docs.map((d) => [d.id, encodeDoc(d.data())]))
+    const snap = await readCollection(collection(fdb, 'facilities', facilityId, name))
+    collections[name] = Object.fromEntries(snap.docs.filter((d) => isTransferDocument(name, d.id))
+      .map((d) => [d.id, encodeDoc(transferableFields(name, d.data()))]))
   }
 
   return {
@@ -142,9 +151,13 @@ export async function importFacilityData(
   // 3. 今ある文書の一覧を取り、書き込む文書・消す文書を決める
   onProgress?.('今のデータを確認しています…')
   const existingIds: Partial<Record<TransferCollection, string[]>> = {}
+  const oldWishMonths = new Map<string, string>()
   for (const name of TRANSFER_COLLECTIONS) {
     const snap = await getDocs(collection(fdb, 'facilities', facilityId, name))
     existingIds[name] = snap.docs.map((d) => d.id)
+    if (name === 'leaveRequests') {
+      for (const d of snap.docs) oldWishMonths.set(d.id, d.data().yearMonth)
+    }
   }
   const plan = planImport(file, existingIds)
 
@@ -156,10 +169,19 @@ export async function importFacilityData(
   for (let i = 0; i < ops.length; i += BATCH_SIZE) {
     onProgress?.(`書き込んでいます…（${Math.min(i + BATCH_SIZE, ops.length)} / ${ops.length}件）`)
     const batch = writeBatch(fdb)
+    const changedWishMonths = new Set<string>()
     for (const op of ops.slice(i, i + BATCH_SIZE)) {
       const ref = doc(fdb, 'facilities', facilityId, op.collection, op.id)
       if (op.kind === 'write') batch.set(ref, op.data)
       else batch.delete(ref)
+      if (op.collection === 'leaveRequests') {
+        // 既存申請の年月は Firestore Rules で不変。削除時だけ保存先の元の年月を使う。
+        const month = op.kind === 'write' ? op.data.yearMonth : oldWishMonths.get(op.id)
+        if (typeof month === 'string' && /^\d{4}-\d{2}$/.test(month)) changedWishMonths.add(month)
+      }
+    }
+    for (const month of changedWishMonths) {
+      batch.set(doc(fdb, 'facilities', facilityId, 'settings', wishRevisionId(month)), { revision: increment(1) }, { merge: true })
     }
     await batch.commit()
   }

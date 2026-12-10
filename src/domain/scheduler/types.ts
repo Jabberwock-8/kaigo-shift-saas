@@ -166,4 +166,8 @@ export interface Candidate {
   fulfillmentRate: number
   /** 案を作った時点の勤務表の版（revision。勤務表が無ければ0）。採択時に、その後の手直しを上書きしないか確かめる */
   baseRevision?: number
+  /** 生成時の有効な希望休。未保存の旧候補は採択時に全希望休を照合する。 */
+  generationWishes?: GenerateInput['wishes']
+  /** 同じ生成回に保存した候補のドキュメントID。別の生成回の候補は採択後も残す。 */
+  generationCandidateIds?: string[]
 }

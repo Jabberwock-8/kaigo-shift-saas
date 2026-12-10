@@ -10,13 +10,9 @@ import { useFacility } from '../../context/FacilityContext'
 import { useMasters } from '../../context/MastersContext'
 import {
   DEFAULT_SHIFT_RULES_SETTINGS,
-  adoptCandidate,
   clearScheduleEditLock,
   setScheduleEditLock,
-  ScheduleChangedError,
-  ScheduleLockedError,
   clearAllLocks,
-  fetchCurrentGenerationConfig,
   fetchLeaveRequestsForMonth,
   fetchSchedule,
   fetchShiftRulesSettings,
@@ -37,6 +33,7 @@ import {
 import type {
   Compatibility,
   LeaveRequest,
+  PendingAdoption,
   Rule,
   Schedule,
   ShiftRulesSettings,
@@ -52,7 +49,7 @@ import {
   weekIndexOfToday,
   weeksOfMonth,
 } from '../../lib/dateUtils'
-import { prepareBackupFolder, saveFacilityBackup } from '../../lib/autoBackup'
+import { useCandidateAdoption } from './useCandidateAdoption'
 import { checkMonth } from '../../domain/scheduler/check'
 import { demandFor } from '../../domain/scheduler/demand'
 import { GenerationCancelledError, runGenerate, type GenerateProgress } from '../generate/runGenerate'
@@ -128,9 +125,7 @@ export function useShiftGrid() {
   const [genProgress, setGenProgress] = useState<GenerateProgress | null>(null)
   const [genNotice, setGenNotice] = useState<string | null>(null)
   const genAbortRef = useRef<AbortController | null>(null)
-  const [adoptingId, setAdoptingId] = useState<string | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
-  const [backupMsg, setBackupMsg] = useState<string | null>(null)
   // クリック直後は state 更新がまだ描画に反映されておらず、連打でボタンの disabled が
   // 効く前に二重起動しうるため、同期的に効く ref でも二重起動を防ぐ
   const generatingRef = useRef(false)
@@ -196,6 +191,17 @@ export function useShiftGrid() {
   const weeks = weeksOfMonth(yearMonth)
   const currentWeek = weeks[Math.min(weekIndex, weeks.length - 1)]
   const isWeek = viewMode === 'week'
+  const monthKey = `${selectedFacilityId}/${yearMonth}`
+  // 同じ月へ戻った場合も、前の画面の遅い通信結果を現在の画面に適用しない。
+  const page = useMemo(() => ({ monthKey, uid: user?.uid, isAdmin }), [monthKey, user?.uid, isAdmin])
+  const activePage = useRef<typeof page | null>(null)
+  const loadSequence = useRef(0)
+  const [loadedPage, setLoadedPage] = useState<typeof page | null>(null)
+  const pageReady = loadedPage === page
+  useLayoutEffect(() => {
+    activePage.current = page
+    return () => { activePage.current = null }
+  }, [page])
   // 表に並べる日。月の集計（個人別の回数・常勤換算・夜勤目標・違反チェック）は常に月全体で数える
   const visibleDays = isWeek ? currentWeek : dayList
 
@@ -206,12 +212,16 @@ export function useShiftGrid() {
     setWeekIndex(weekIndexOfToday(next))
   }
 
-  async function load() {
-    if (!selectedFacilityId) return
+  async function load(afterAdoption?: PendingAdoption) {
+    if (!selectedFacilityId || activePage.current !== page) return
+    const request = ++loadSequence.current
+    const current = () => activePage.current === page && loadSequence.current === request
     setLoading(true)
     setError(null)
-    setCandidates(null)
-    setPreviewId(null)
+    if (!afterAdoption) {
+      setCandidates(null)
+      setPreviewId(null)
+    }
     try {
       const prevYm = shiftYearMonth(yearMonth, -1)
       const [sl, sc, rl, cl, wl, st, cd, tp, prevSc] = await Promise.all([
@@ -225,19 +235,37 @@ export function useShiftGrid() {
         fetchTimeproExportSettings(selectedFacilityId),
         fetchSchedule(selectedFacilityId, prevYm),
       ])
+      if (!current()) return
+      setLoadedPage(page)
       setStaffAll(sl)
-      setSchedule(sc)
+      const knownReceipts = afterAdoption ? [...Object.values(schedule?.pendingAdoptions ?? {}), afterAdoption] : []
+      setSchedule((prev) => {
+        if (!sc || !afterAdoption) return sc
+        // 読込中に別の採択回の後処理が完了していれば、遅れて届いた控えで未完了に戻さない。
+        const pendingAdoptions = { ...sc.pendingAdoptions }
+        for (const { candidateId } of knownReceipts) {
+          const local = prev?.pendingAdoptions?.[candidateId]
+          const remote = pendingAdoptions[candidateId]
+          if (!local || !remote) { delete pendingAdoptions[candidateId]; continue }
+          const cleanupPending = local.cleanupPending && remote.cleanupPending
+          const backupPending = local.backupPending && remote.backupPending
+          if (cleanupPending || backupPending) pendingAdoptions[candidateId] = { ...remote, cleanupPending, backupPending }
+          else delete pendingAdoptions[candidateId]
+        }
+        return { ...sc, pendingAdoptions }
+      })
       setPrevTail(prevSc ? prevMonthTail(prevSc.assignments, daysInMonthOf(prevYm)) : undefined)
       setRules(rl)
       setCompatibilities(cl)
       setWishes(wl)
       setSettings(st)
-      setStoredCandidates(cd)
+      const adoptedSet = new Set([...Object.values(sc?.pendingAdoptions ?? {}), ...knownReceipts].flatMap((p) => p.candidateIds))
+      setStoredCandidates(cd.filter((c) => !adoptedSet.has(c.id) && sc?.generationMeta?.candidateId !== c.id))
       setTimeproPatternMap(tp.patternMap)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (current()) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
   }
 
@@ -248,18 +276,19 @@ export function useShiftGrid() {
     setUnlockedKey(null)
     setBulkMsg(null)
     setGenNotice(null)
+    setGenError(null)
+    setStoredCandidates([])
     undoStackRef.current = []
     setUndoCount(0)
     // 月・施設を移ったら生成を止める（古い月の案が新しい月の画面に出ないように）
     genAbortRef.current?.abort('navigate')
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFacilityId, yearMonth])
+  }, [page])
 
-  const monthKey = `${selectedFacilityId}/${yearMonth}`
   const editLocked = !!schedule?.editLock
   const tempUnlocked = editLocked && unlockedKey === monthKey
-  const canEditMonth = isAdmin && (!editLocked || tempUnlocked)
+  const canEditMonth = isAdmin && pageReady && !loading && (!editLocked || tempUnlocked)
 
   /**
    * 勤務表への書き込みに失敗したとき。画面を読み込み直して実際の状態を見せてから、案内を出す
@@ -334,7 +363,7 @@ export function useShiftGrid() {
   )
 
   async function handleGenerate() {
-    if (!selectedFacilityId || generatingRef.current) return
+    if (!selectedFacilityId || !canEditMonth || generatingRef.current || adoption.adoptingRef.current) return
     generatingRef.current = true
     const abort = new AbortController()
     genAbortRef.current = abort
@@ -357,11 +386,13 @@ export function useShiftGrid() {
       // 画面とは別の所（Worker）で作る。中止したら何も保存しない
       const generated = await runGenerate(input, { onProgress: setGenProgress, signal: abort.signal })
       if (abort.signal.aborted) throw new GenerationCancelledError()
-      const result = generated.map((c) => ({ ...c, assignments: { ...kept, ...c.assignments }, baseRevision }))
+      const result = generated.map((c) => ({ ...c, assignments: { ...kept, ...c.assignments }, baseRevision, generationWishes: input.wishes }))
       const saved = await saveCandidates(selectedFacilityId, yearMonth, result)
+      if (abort.signal.aborted || activePage.current !== page) return
       setCandidates(saved)
       setStoredCandidates(saved)
     } catch (e) {
+      if (activePage.current !== page) return
       if (e instanceof GenerationCancelledError) {
         // 月・施設を移って止めたときは、新しい画面に案内を出さない
         if (abort.signal.reason !== 'navigate') setGenNotice('生成を中止しました。勤務表と前回の案は変わっていません。')
@@ -376,56 +407,38 @@ export function useShiftGrid() {
     }
   }
 
-  async function handleAdopt(candidate: Candidate & { id: string }) {
-    // 新しい案の作成中は採択しない（§21 B1）
-    if (!selectedFacilityId || !user || generatingRef.current) return
-    if (candidate.hardCount > 0 && !confirm(`この案には必須条件の違反が${candidate.hardCount}件あります。採択しますか？`)) {
-      return
-    }
-    // 保存先フォルダへの書き込み許可はボタン操作の直後でないと求められないため、採択の前に確認しておく
-    const useFolder = await prepareBackupFolder()
-    setAdoptingId(candidate.id)
-    setGenError(null)
-    setBackupMsg(null)
-    try {
-      const configSnapshot = await fetchCurrentGenerationConfig(selectedFacilityId)
-      try {
-        await adoptCandidate(selectedFacilityId, yearMonth, days, candidate, candidate.id, user.uid, configSnapshot, false, tempUnlocked)
-      } catch (e) {
-        if (!(e instanceof ScheduleChangedError)) throw e
-        if (
-          !confirm(
-            '案を作ったあとに、この月の勤務表が変更されています（手直し・ロックなど）。\n採択すると、その変更は案の内容で上書きされます。それでも採択しますか？\n\n（変更を活かしたいときは「キャンセル」を押し、案を作り直してください）',
-          )
-        ) {
-          return
-        }
-        await adoptCandidate(selectedFacilityId, yearMonth, days, candidate, candidate.id, user.uid, configSnapshot, true, tempUnlocked)
-      }
-      setCandidates(null)
+  const adoption = useCandidateAdoption({
+    page,
+    isCurrent: () => activePage.current === page,
+    facilityId: selectedFacilityId,
+    facilityName,
+    yearMonth,
+    days,
+    uid: user?.uid,
+    isAdmin: isAdmin && pageReady,
+    canEditMonth,
+    tempUnlocked,
+    generatingRef,
+    candidates,
+    staffAll,
+    schedule,
+    setSchedule,
+    setGenError,
+    setGenNotice,
+    onCommitted: (candidateIds) => {
+      loadSequence.current++
+      setLoading(false)
+      setCandidates((prev) => {
+        const other = prev?.filter((c) => !candidateIds.includes(c.id))
+        return other?.length ? other : null
+      })
       setPreviewId(null)
-      setStoredCandidates([])
-      await load()
-      // 採択後の自動バックアップ。失敗しても採択は済んでいるので、案内だけ出す
-      try {
-        const { fileName, savedTo } = await saveFacilityBackup(selectedFacilityId, facilityName, yearMonth, useFolder)
-        setBackupMsg(`バックアップを${savedTo}に保存しました（${fileName}）`)
-      } catch (e) {
-        setGenError(
-          `採択は完了しましたが、バックアップを保存できませんでした。施設・ユーザー管理の「書き出す」で手動で保存してください。（${e instanceof Error ? e.message : String(e)}）`,
-        )
-      }
-    } catch (e) {
-      if (e instanceof ScheduleLockedError) {
-        // ほかの画面でロックされた。採択はしていない（保存済みの案は残る）。勤務表を読み込み直して案内する
-        await handleWriteError(e)
-      } else {
-        setGenError(e instanceof Error ? e.message : String(e))
-      }
-    } finally {
-      setAdoptingId(null)
-    }
-  }
+      setStoredCandidates((prev) => prev.filter((c) => !candidateIds.includes(c.id)))
+      undoStackRef.current = []
+      setUndoCount(0)
+    },
+    reload: load,
+  })
 
   const wishDates = useMemo(() => {
     const map = new Map<string, LeaveRequest & { id: string }>()
@@ -812,12 +825,9 @@ export function useShiftGrid() {
     genNotice,
     setGenNotice,
     genAbortRef,
-    adoptingId,
-    setAdoptingId,
+    ...adoption,
     genError,
     setGenError,
-    backupMsg,
-    setBackupMsg,
     generatingRef,
     showLimitsModal,
     setShowLimitsModal,
@@ -867,7 +877,6 @@ export function useShiftGrid() {
     effectiveAssignments,
     checkResult,
     handleGenerate,
-    handleAdopt,
     wishDates,
     patternById,
     employmentTypeById,
