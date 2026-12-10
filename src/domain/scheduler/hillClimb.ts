@@ -23,6 +23,28 @@ import type { GenerationProfile } from './defaults'
 import { nowOf, randomInt, rngOf } from './random'
 import { makeGridView } from './gridRows'
 
+const FIRST_HALF_END = 15
+
+/** 交換後の行から、前半で1回増えた種類と1回減った種類の偏差二乗和の変化を求める（§34）。 */
+function halfBiasChange(row: AssignmentGrid[string], gained: string, lost: string, daysInMonth: number): number {
+  let change = 0
+  for (const patternId of [gained, lost]) {
+    let first = 0
+    let total = 0
+    for (let day = 1; day <= daysInMonth; day++) {
+      if (row[day] !== patternId) continue
+      total++
+      if (day <= FIRST_HALF_END) first++
+    }
+    const previousFirst = patternId === gained ? first - 1 : first + 1
+    // 期待回数は total × 15 / 月日数。共通の分母を払って整数で同点を判定する。
+    const after = first * daysInMonth - total * FIRST_HALF_END
+    const before = previousFirst * daysInMonth - total * FIRST_HALF_END
+    change += after ** 2 - before ** 2
+  }
+  return change
+}
+
 export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: GenerationProfile, ms: number) {
   const { staff, daysInMonth, yearMonth, shiftPatterns, rules, lockedCells, wishes, employmentTypes, settings, monthlyMaxDaysOverride } =
     input
@@ -90,7 +112,7 @@ export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: G
   let current = evaluate()
   const end = now() + ms
 
-  const evalMove = (revert: () => void) => {
+  const evalMove = (revert: () => void, improvesOnTie?: () => boolean) => {
     if (input.stats) input.stats.hillClimbEvaluations++
     // 必須違反が増えた手は、採点を待たずに戻す（採点しても採らないので判定は従来と同じ。B2）
     // 勤務の読み取りと日ごとの人数の表を、違反チェックと採点で共有する（B2）
@@ -101,7 +123,7 @@ export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: G
       return
     }
     const total = totalOf(view)
-    if (hardCount < current.hardCount || total > current.total) {
+    if (hardCount < current.hardCount || total > current.total || (total === current.total && improvesOnTie?.())) {
       current = { hardCount, total }
       return
     }
@@ -165,12 +187,19 @@ export function hillClimb(grid: AssignmentGrid, input: GenerateInput, profile: G
       setCell(grid, a.id, d2, x)
       setCell(grid, b.id, d, x)
       setCell(grid, b.id, d2, y)
-      evalMove(() => {
-        setCell(grid, a.id, d, x)
-        setCell(grid, a.id, d2, y)
-        setCell(grid, b.id, d, y)
-        setCell(grid, b.id, d2, x)
-      })
+      evalMove(
+        () => {
+          setCell(grid, a.id, d, x)
+          setCell(grid, a.id, d2, y)
+          setCell(grid, b.id, d, y)
+          setCell(grid, b.id, d2, x)
+        },
+        () => {
+          if ((d <= FIRST_HALF_END) === (d2 <= FIRST_HALF_END)) return false
+          const [gained, lost] = d <= FIRST_HALF_END ? [y, x] : [x, y]
+          return halfBiasChange(grid[a.id], gained, lost, daysInMonth) + halfBiasChange(grid[b.id], lost, gained, daysInMonth) < 0
+        },
+      )
       continue
     }
 
