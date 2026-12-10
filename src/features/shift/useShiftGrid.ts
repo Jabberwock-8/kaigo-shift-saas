@@ -17,7 +17,9 @@ import {
   fetchSchedule,
   fetchShiftRulesSettings,
   fetchStaffList,
+  fetchTimeproAssignments,
   fetchTimeproExportSettings,
+  isAdoptedSchedule,
   listCandidates,
   listCompatibilities,
   listRules,
@@ -86,7 +88,7 @@ function writeGridPref(key: string, v: boolean) {
 export function useShiftGrid() {
   const { user } = useAuth()
   const { appUser, selectedFacilityId, facilities } = useFacility()
-  const { shiftPatterns, employmentTypes, loading: mastersLoading } = useMasters()
+  const { shiftPatterns, employmentTypes, loading: mastersLoading, error: mastersError } = useMasters()
   const isAdmin = appUser?.role === 'admin'
   const selectedFacility = facilities.find((f) => f.id === selectedFacilityId)
   const facilityName = selectedFacility?.name ?? ''
@@ -144,7 +146,12 @@ export function useShiftGrid() {
   const [showViolationList, setShowViolationList] = useState(false)
   // 違反の一覧からそのマスへ飛ぶ（§33）。seq は同じマスを続けて押しても動くように
   const [jumpTarget, setJumpTarget] = useState<{ staffId?: string; day?: number; seq: number } | null>(null)
-  const [showTimeproModal, setShowTimeproModal] = useState(false)
+  const [timeproSource, setTimeproSource] = useState<{
+    monthKey: string
+    loading: boolean
+    assignments?: Schedule['assignments']
+    error?: string
+  } | null>(null)
   const [showSubmissionModal, setShowSubmissionModal] = useState(false)
   const [timeproPatternMap, setTimeproPatternMap] = useState<Record<string, TimeproPatternMapEntry>>({})
 
@@ -217,6 +224,7 @@ export function useShiftGrid() {
     const request = ++loadSequence.current
     const current = () => activePage.current === page && loadSequence.current === request
     setLoading(true)
+    setTimeproSource(null)
     setError(null)
     if (!afterAdoption) {
       setCandidates(null)
@@ -263,7 +271,10 @@ export function useShiftGrid() {
       setStoredCandidates(cd.filter((c) => !adoptedSet.has(c.id) && sc?.generationMeta?.candidateId !== c.id))
       setTimeproPatternMap(tp.patternMap)
     } catch (e) {
-      if (current()) setError(e instanceof Error ? e.message : String(e))
+      if (current()) {
+        setLoadedPage(null)
+        setError(e instanceof Error ? e.message : String(e))
+      }
     } finally {
       if (current()) setLoading(false)
     }
@@ -533,7 +544,32 @@ export function useShiftGrid() {
     return need == null ? String(actual) : `${actual}/${need}`
   }
 
+  const canOpenTimepro = pageReady && !loading && !mastersLoading && !mastersError && !previewCandidate
+    && staffList.length > 0 && isAdoptedSchedule(schedule)
+  const showTimeproModal = canOpenTimepro && timeproSource?.monthKey === monthKey
+
+  async function setShowTimeproModal(open: boolean) {
+    if (!open) {
+      setTimeproSource(null)
+      return
+    }
+    if (!selectedFacilityId || !canOpenTimepro || activePage.current !== page) return
+    // 閉じた画面や、開き直す前の要求に届いた応答を反映しない。
+    const request = { monthKey, loading: true }
+    setTimeproSource(request)
+    try {
+      const assignments = await fetchTimeproAssignments(selectedFacilityId, yearMonth)
+      if (activePage.current !== page) return
+      setTimeproSource((current) => current === request ? { monthKey, loading: false, assignments } : current)
+    } catch (e) {
+      if (activePage.current !== page) return
+      const error = e instanceof Error ? e.message : String(e)
+      setTimeproSource((current) => current === request ? { monthKey, loading: false, error } : current)
+    }
+  }
+
   async function handleExportExcel() {
+    if (previewCandidate) return
     try {
       await downloadShiftExcel({
         facilityName,
@@ -541,7 +577,7 @@ export function useShiftGrid() {
         days: dayList,
         staffList,
         shiftPatterns,
-        assignments: effectiveAssignments,
+        assignments: schedule?.assignments ?? {},
         secondaryAssignments: schedule?.secondaryAssignments,
         events: schedule?.events,
         summaryPatterns,
@@ -837,7 +873,9 @@ export function useShiftGrid() {
     setBulkMsg,
     showViolationList,
     setShowViolationList,
+    canOpenTimepro,
     showTimeproModal,
+    timeproSource,
     setShowTimeproModal,
     showSubmissionModal,
     setShowSubmissionModal,

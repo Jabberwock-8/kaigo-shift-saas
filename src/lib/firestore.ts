@@ -355,6 +355,20 @@ export async function fetchSchedule(
   return snap.exists() ? (snap.data() as Schedule) : null
 }
 
+/** 採択すると付く記録。手直しした勤務表にも残る。月の編集ロック・公開状態とは独立。 */
+export function isAdoptedSchedule(schedule: Schedule | null | undefined): boolean {
+  return schedule?.generationMeta?.source === 'auto'
+}
+
+/** 採択後の保存済み主勤務だけをTimeProに渡す。画面上の未保存の手入力を含めない。 */
+export async function fetchTimeproAssignments(facilityId: string, yearMonth: string): Promise<Schedule['assignments']> {
+  const snap = await getDocFromServer(scheduleRef(facilityId, yearMonth))
+  if (snap.metadata.hasPendingWrites) throw new Error('勤務表を保存中です。保存後に開き直してください。')
+  const schedule = snap.data() as Schedule | undefined
+  if (!isAdoptedSchedule(schedule)) throw new Error('この月の勤務表に採択記録がありません。')
+  return schedule?.assignments
+}
+
 /** ドキュメントが無ければ空のシフト表として作成する */
 async function ensureSchedule(
   facilityId: string,

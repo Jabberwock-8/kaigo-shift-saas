@@ -44,6 +44,8 @@ export default function ShiftGridOverlays({ g }: { g: ShiftGrid }) {
     setShowBulkFill,
     setBulkMsg,
     showTimeproModal,
+    canOpenTimepro,
+    timeproSource,
     setShowTimeproModal,
     showSubmissionModal,
     setShowSubmissionModal,
@@ -56,7 +58,6 @@ export default function ShiftGridOverlays({ g }: { g: ShiftGrid }) {
     handleWriteError,
     handleLock,
     previewCandidate,
-    effectiveAssignments,
     workPatterns,
     optionsFor,
     handleAssign,
@@ -222,13 +223,14 @@ export default function ShiftGridOverlays({ g }: { g: ShiftGrid }) {
         />
       )}
 
-      {showTimeproModal && (
+      {showTimeproModal && canOpenTimepro && !previewCandidate && timeproSource && (
         <TimeproModal
+          key={monthKey}
           yearMonth={yearMonth}
           daysInMonth={days}
           staffList={staffList}
           shiftPatterns={shiftPatterns}
-          assignments={effectiveAssignments}
+          savedSource={timeproSource}
           savedPatternMap={timeproPatternMap}
           isAdmin={isAdmin}
           onSave={async (patternMap) => {
