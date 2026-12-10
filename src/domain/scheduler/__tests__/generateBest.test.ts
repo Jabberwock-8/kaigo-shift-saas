@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as finalDayTypeSwap from '../finalDayTypeSwap'
 import { generateBest, isBetterCandidate } from '../generateBest'
 import { generateOne } from '../generateOne'
 import { GENERATION_DEFAULTS_V1, mergeGenerationConfig } from '../defaults'
@@ -29,25 +30,33 @@ describe('isBetterCandidate', () => {
 })
 
 describe('generateBest', () => {
-  it('持ち時間0なら1回だけ作り、従来の generateOne と同じ案', () => {
+  it('持ち時間0なら1回だけ作り、その案を最終調整して返す', () => {
     const attempts: number[] = []
     const best = generateBest(seeded(0), profile, (a) => attempts.push(a))
     expect(attempts).toEqual([1])
-    expect(best).toEqual(generateOne(seeded(0), profile))
+    const replay = seeded(0)
+    expect(best).toEqual(finalDayTypeSwap.finalizeDayTypeSwap(replay, profile, generateOne(replay, profile)))
   })
 
-  it('持ち時間があれば何度か作り、その中でいちばん良い案を返す', () => {
+  it('複数回作り直しても、選抜した案だけに最終調整を1回行う', () => {
     const attempts: number[] = []
-    const best = generateBest(seeded(3000), profile, (a) => attempts.push(a))
-    expect(attempts.length).toBeGreaterThan(1)
-    // 同じ乱数の列で同じ回数だけ作り直したときの各回の案を作り、選び方の決まりで一番を選ぶ
-    const replay = seeded(3000)
-    let expected: Candidate | null = null
-    for (let i = 0; i < attempts.length; i++) {
-      const c = generateOne(replay, profile)
-      if (!expected || isBetterCandidate(c, expected)) expected = c
+    const finalize = vi.spyOn(finalDayTypeSwap, 'finalizeDayTypeSwap')
+    try {
+      const input = seeded(3000)
+      const best = generateBest(input, profile, (a) => attempts.push(a))
+      expect(attempts.length).toBeGreaterThan(1)
+      const replay = seeded(3000)
+      let expected: Candidate | null = null
+      for (let i = 0; i < attempts.length; i++) {
+        const c = generateOne(replay, profile)
+        if (!expected || isBetterCandidate(c, expected)) expected = c
+      }
+      expect(finalize).toHaveBeenCalledTimes(1)
+      expect(finalize).toHaveBeenCalledWith(input, profile, expected)
+      expect(best).toBe(finalize.mock.results[0].value)
+    } finally {
+      finalize.mockRestore()
     }
-    expect(best).toEqual(expected)
   })
 
   it('持ち時間を大きく超えない（最後の1回の分まで）', () => {

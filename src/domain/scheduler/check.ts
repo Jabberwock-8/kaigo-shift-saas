@@ -143,7 +143,10 @@ function countViolation(cond: RuleCond, n: number, label: () => string): RuleVio
   return null
 }
 
-export function checkMonth(input: CheckInput): CheckResult {
+export function checkMonth(
+  input: CheckInput,
+  onRuleViolation?: (rule: RuleWithId, day: number, violation: RuleViolation) => void,
+): CheckResult {
   const {
     yearMonth,
     daysInMonth,
@@ -457,6 +460,8 @@ export function checkMonth(input: CheckInput): CheckResult {
       if (!ruleAppliesToDate(r.days, yearMonth, d)) continue
       const violation = evalRuleDay(r, d, evalCtx)
       if (!violation) continue
+      // 仕上げの交換では、一覧では日単位にまとめる推奨ルールを含め、実際の該当者を比較する。
+      onRuleViolation?.(r, d, violation)
       const msg = `${d}日: ${violation.message}`
       if (r.kind === 'hard') {
         // 職員が決まる条件（その人の勤務など）は最初の職員、人数の条件は日だけ
