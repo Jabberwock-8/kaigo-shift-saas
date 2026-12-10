@@ -3,6 +3,7 @@
  * 生成は乱数で最初の割り当て（夜勤→日中）の良し悪しが分かれるため、1回だけだと運に左右される。
  */
 import { generateOne } from './generateOne'
+import { finalizeDayTypeSwap } from './finalDayTypeSwap'
 import { nowOf } from './random'
 import type { GenerationProfile } from './defaults'
 import type { Candidate, GenerateInput } from './types'
@@ -33,6 +34,7 @@ export function generateBest(
     const c = generateOne(input, profile)
     const t1 = now()
     if (!best || isBetterCandidate(c, best)) best = c
-    if (t1 - start + (t1 - t0) > budget) return best
+    // 作り直しの選抜が終わった案だけを最終調整する（§34）。
+    if (t1 - start + (t1 - t0) > budget) return finalizeDayTypeSwap(input, profile, best)
   }
 }
