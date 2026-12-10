@@ -100,6 +100,50 @@ button.primary:disabled {
   margin-bottom: 10px;
 }
 
+.candidate-half-counts {
+  margin: 10px 0;
+  font-size: 0.8rem;
+}
+
+.candidate-half-counts summary {
+  cursor: pointer;
+  color: var(--color-primary-dark);
+  font-weight: 600;
+}
+
+.candidate-half-counts p {
+  margin: 6px 0;
+  color: var(--color-text-muted);
+}
+
+.candidate-half-tables {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.candidate-half-tables table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-half-tables caption {
+  padding: 8px 0 3px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.candidate-half-tables :is(th, td) {
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.candidate-half-tables tbody th { font-weight: 400; }
+.candidate-half-tables :is(th, td):nth-child(n+3) { width: 3em; text-align: end; }
+
 .candidate-violations p {
   margin: 0 0 2px;
 }

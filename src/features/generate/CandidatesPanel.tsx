@@ -1,11 +1,13 @@
 import { CircleCheck, Sparkles, TriangleAlert } from 'lucide-react'
 import type { Candidate, ScoreKey } from '../../domain/scheduler/types'
 import { bestScoreByKey, pickRecommendedId, recommendReason } from './candidateCompare'
+import CandidateHalfBreakdown, { type CandidateHalfCountContext } from './CandidateHalfBreakdown'
 
 type CandidateWithId = Candidate & { id: string }
 
-interface Props {
+interface Props extends CandidateHalfCountContext {
   candidates: CandidateWithId[]
+  countsStatus?: string
   previewId: string | null
   adoptingId: string | null
   /** 新しい案を作成中は採択させない（作成中も画面を操作できるようになったため。§21 B1） */
@@ -31,7 +33,9 @@ const SCORE_KEYS = Object.keys(SCORE_LABELS) as ScoreKey[]
  * 改善指示書 D5（remaining-work-design.md §28）: 6つの点数を横棒にし、3案の中でいちばん高い項目を濃い色に。
  * 「おすすめ」の理由を1行で出し、必須違反は開くと全件見られる
  */
-export default function CandidatesPanel({ candidates, previewId, adoptingId, generating = false, onPreview, onAdopt }: Props) {
+export default function CandidatesPanel({
+  candidates, staff, shiftPatterns, daysInMonth, countsStatus, previewId, adoptingId, generating = false, onPreview, onAdopt,
+}: Props) {
   if (candidates.length === 0) return null
   const recommendedId = pickRecommendedId(candidates)
   const reason = recommendReason(candidates, recommendedId)
@@ -42,6 +46,8 @@ export default function CandidatesPanel({ candidates, previewId, adoptingId, gen
       {candidates.map((c) => (
         <div
           key={c.id}
+          role="group"
+          aria-label={c.label}
           className={`candidate-card${c.id === previewId ? ' previewing' : ''}${c.id === recommendedId ? ' recommended' : ''}`}
         >
           <div className="candidate-card-head">
@@ -76,6 +82,13 @@ export default function CandidatesPanel({ candidates, previewId, adoptingId, gen
               )
             })}
           </div>
+
+          {countsStatus ? <p className="muted">{countsStatus}</p> : <CandidateHalfBreakdown
+            assignments={c.assignments}
+            staff={staff}
+            shiftPatterns={shiftPatterns}
+            daysInMonth={daysInMonth}
+          />}
 
           <div className="candidate-violations">
             {c.hardCount > 0 ? (

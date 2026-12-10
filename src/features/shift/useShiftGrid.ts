@@ -89,7 +89,7 @@ function writeGridPref(key: string, v: boolean) {
 export function useShiftGrid() {
   const { user } = useAuth()
   const { appUser, selectedFacilityId, facilities } = useFacility()
-  const { shiftPatterns, employmentTypes, loading: mastersLoading } = useMasters()
+  const { shiftPatterns, employmentTypes, loading: mastersLoading, error: mastersError } = useMasters()
   const isAdmin = appUser?.role === 'admin'
   const selectedFacility = facilities.find((f) => f.id === selectedFacilityId)
   const facilityName = selectedFacility?.name ?? ''
@@ -767,6 +767,7 @@ export function useShiftGrid() {
     shiftPatterns,
     employmentTypes,
     mastersLoading,
+    mastersError,
     isAdmin,
     selectedFacility,
     facilityName,

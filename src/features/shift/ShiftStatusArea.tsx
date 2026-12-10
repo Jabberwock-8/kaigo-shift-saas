@@ -19,7 +19,9 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
   const {
     shiftPatterns,
     mastersLoading,
+    mastersError,
     isAdmin,
+    staffAll,
     staffList,
     setUnlockedKey,
     loading,
@@ -103,6 +105,11 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
       {candidates && canEditMonth && (
         <CandidatesPanel
           candidates={candidates}
+          daysInMonth={days}
+          staff={staffAll}
+          shiftPatterns={shiftPatterns}
+          countsStatus={mastersError ? '勤務マスターを読み込めないため、回数を表示できません。'
+            : loading || mastersLoading ? '勤務回数の表示に必要な情報を読み込んでいます…' : undefined}
           previewId={previewId}
           adoptingId={adoptingId}
           generating={generating}
@@ -215,7 +222,7 @@ export default function ShiftStatusArea({ g }: { g: ShiftGrid }) {
       {!loading && staffList.length === 0 && (
         <p className="muted no-print">有効な職員が登録されていません。</p>
       )}
-      {!loading && shiftPatterns.length === 0 && (
+      {!loading && !mastersLoading && !mastersError && shiftPatterns.length === 0 && (
         <p className="warn no-print">
           勤務パターンが未登録です。先に「勤務パターン」タブで登録してください。
         </p>
