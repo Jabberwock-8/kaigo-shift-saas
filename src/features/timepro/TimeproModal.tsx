@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import Modal from '../../components/Modal'
 import Toast from '../../components/Toast'
 import { formatYearMonthLabel, WEEKDAY_LABELS } from '../../lib/dateUtils'
-import type { ShiftPattern, Staff, TimeproPatternMapEntry } from '../../types/models'
+import type { Schedule, ShiftPattern, Staff, TimeproPatternMapEntry } from '../../types/models'
 import { buildTimeproRows, toClipboardColumn, withDefaults } from './buildTimeproRows'
 
 type StaffWithId = Staff & { id: string }
@@ -13,7 +13,7 @@ interface Props {
   daysInMonth: number
   staffList: StaffWithId[]
   shiftPatterns: ShiftPatternWithId[]
-  assignments: Record<string, Record<string, string>> | undefined
+  savedSource: { assignments?: Schedule['assignments']; loading: boolean; error?: string }
   savedPatternMap: Record<string, TimeproPatternMapEntry>
   isAdmin: boolean
   onSave: (patternMap: Record<string, TimeproPatternMapEntry>) => Promise<void>
@@ -29,7 +29,7 @@ export default function TimeproModal({
   daysInMonth,
   staffList,
   shiftPatterns,
-  assignments,
+  savedSource,
   savedPatternMap,
   isAdmin,
   onSave,
@@ -42,6 +42,10 @@ export default function TimeproModal({
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
+  const savedUnavailable = savedSource.loading || !!savedSource.error
+  const assignments = savedUnavailable ? undefined : savedSource.assignments
+  const staff = staffList.find((s) => s.id === staffId)
+  const hasAssignments = !savedUnavailable && !!staff && Object.values(assignments?.[staffId] ?? {}).some(Boolean)
   const rows = useMemo(
     () => buildTimeproRows(yearMonth, daysInMonth, staffId, assignments, patternMap),
     [yearMonth, daysInMonth, staffId, assignments, patternMap],
@@ -64,9 +68,12 @@ export default function TimeproModal({
   }
 
   async function handleCopy(field: 'kotai' | 'shift') {
+    if (!hasAssignments) return
+    setError(null)
+    setToast(null)
     try {
       await navigator.clipboard.writeText(toClipboardColumn(rows, field))
-      setToast(field === 'kotai' ? '勤怠区分をコピーしました' : 'シフト区分をコピーしました')
+      setToast(`${staff.name}の${field === 'kotai' ? '勤怠区分' : 'シフト区分'}をコピーしました`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -74,6 +81,7 @@ export default function TimeproModal({
 
   return (
     <Modal title={`${formatYearMonthLabel(yearMonth)} TimePro貼付用`} onClose={onClose}>
+      <p>コピー元　この画面を開いた時点の、採択後の勤務表</p>
       <label className="field-row">
         職員
         <select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
@@ -139,6 +147,9 @@ export default function TimeproModal({
       )}
 
       {error && <p className="warn">{error}</p>}
+      {savedSource.loading && <p role="status">採択後の勤務表を読み込んでいます…</p>}
+      {savedSource.error && <p className="warn" role="alert">勤務表を確認できませんでした。（{savedSource.error}）</p>}
+      {!savedUnavailable && !hasAssignments && <p className="muted">この職員の主勤務は入力されていません。</p>}
 
       <table className="master-table" style={{ marginTop: 10 }}>
         <thead>
@@ -162,10 +173,10 @@ export default function TimeproModal({
       </table>
 
       <div className="row" style={{ gap: 10, marginTop: 14 }}>
-        <button type="button" onClick={() => void handleCopy('kotai')}>
+        <button type="button" disabled={!hasAssignments} onClick={() => void handleCopy('kotai')}>
           勤怠区分をコピー
         </button>
-        <button type="button" onClick={() => void handleCopy('shift')}>
+        <button type="button" disabled={!hasAssignments} onClick={() => void handleCopy('shift')}>
           シフト区分をコピー
         </button>
       </div>

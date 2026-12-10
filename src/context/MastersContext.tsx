@@ -3,6 +3,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -21,6 +23,9 @@ interface MastersContextValue {
 }
 
 const MastersContext = createContext<MastersContextValue | null>(null)
+const EMPTY_MASTERS: Omit<MastersContextValue, 'refresh'> = {
+  jobTypes: [], employmentTypes: [], shiftPatterns: [], loading: true, error: null,
+}
 
 export function MastersProvider({
   facilityId,
@@ -29,39 +34,46 @@ export function MastersProvider({
   facilityId: string
   children: ReactNode
 }) {
-  const [jobTypes, setJobTypes] = useState<WithId<JobType>[]>([])
-  const [employmentTypes, setEmploymentTypes] = useState<WithId<EmploymentType>[]>([])
-  const [shiftPatterns, setShiftPatterns] = useState<WithId<ShiftPattern>[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // 同じ施設に戻った場合も、前回その施設を開いたときの取得とは区別する。
+  const source = useMemo(() => ({ facilityId }), [facilityId])
+  const activeSource = useRef<typeof source | null>(null)
+  const latestRequest = useRef(0)
+  const [snapshot, setSnapshot] = useState<{ source: typeof source; data: typeof EMPTY_MASTERS } | null>(null)
 
   const refresh = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+    if (activeSource.current !== source) return
+    const request = ++latestRequest.current
+    const isCurrent = () => activeSource.current === source && latestRequest.current === request
+    setSnapshot((prev) => ({
+      source,
+      data: { ...(prev?.source === source ? prev.data : EMPTY_MASTERS), loading: true, error: null },
+    }))
     try {
-      const [jt, et, sp] = await Promise.all([
-        listJobTypes(facilityId),
-        listEmploymentTypes(facilityId),
-        listShiftPatterns(facilityId),
+      const [jobTypes, employmentTypes, shiftPatterns] = await Promise.all([
+        listJobTypes(source.facilityId),
+        listEmploymentTypes(source.facilityId),
+        listShiftPatterns(source.facilityId),
       ])
-      setJobTypes(jt)
-      setEmploymentTypes(et)
-      setShiftPatterns(sp)
+      if (isCurrent()) setSnapshot({ source, data: { jobTypes, employmentTypes, shiftPatterns, loading: false, error: null } })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setLoading(false)
+      if (!isCurrent()) return
+      const error = e instanceof Error ? e.message : String(e)
+      setSnapshot((prev) => ({
+        source,
+        data: { ...(prev?.source === source ? prev.data : EMPTY_MASTERS), loading: false, error },
+      }))
     }
-  }, [facilityId])
+  }, [source])
 
   useEffect(() => {
+    activeSource.current = source
     void refresh()
-  }, [refresh])
+    return () => { activeSource.current = null }
+  }, [source, refresh])
 
+  const data = snapshot?.source === source ? snapshot.data : EMPTY_MASTERS
   return (
-    <MastersContext.Provider
-      value={{ jobTypes, employmentTypes, shiftPatterns, loading, error, refresh }}
-    >
+    <MastersContext.Provider value={{ ...data, refresh }}>
       {children}
     </MastersContext.Provider>
   )

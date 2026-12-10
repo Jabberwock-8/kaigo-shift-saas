@@ -61,6 +61,7 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
     editLocked,
     tempUnlocked,
     canEditMonth,
+    canOpenTimepro,
     previewCandidate,
     handleGenerate,
     handleExportExcel,
@@ -223,10 +224,11 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
                     setOpenMenu(null)
                     setShowTimeproModal(true)
                   }}
-                  disabled={staffList.length === 0}
+                  disabled={!canOpenTimepro}
+                  title={previewCandidate ? 'プレビューを閉じて、採択後の勤務表を開いてください' : undefined}
                 >
                   <ClipboardList className="ico" size={16} aria-hidden="true" />
-                  TimePro貼付用
+                  TimePro貼付用{previewCandidate ? '（プレビュー中）' : schedule?.generationMeta?.source !== 'auto' ? '（採択後に利用可）' : ''}
                 </button>
               </div>
             )}
