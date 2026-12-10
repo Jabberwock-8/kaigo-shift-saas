@@ -399,6 +399,12 @@ facilities/{facilityId}/
 }
 ```
 
+候補の任意項目 `generationWishes` は生成時の有効な希望休（職員IDと日）、`generationCandidateIds` は同じ回に保存した候補のID群。旧候補は希望休の控えがないため全有効希望を照合し、同じ保存時刻と確認できる兄弟候補だけをまとめて整理する。
+
+採択時には `schedules/{ym}.pendingAdoptions.{candidateId}` に対象ID群、案名、`cleanupPending`、`backupPending` を勤務表と同じトランザクションで保存する。後処理は対象の控えだけを更新し、両方完了したらその控えを削除する。勤務表の版を増やすのは採択本体。後処理による版変更は生じない。
+
+施設の `settings/wishRevision_YYYY-MM` は対象月の希望休の更新番号を持つ。希望休の登録・取消・施設JSONの読み込みで書き込みと同時に番号を進める。採択前に読んだ番号と現在の番号を確定時に照合する。この番号と後処理の控えは施設間で引き継がない。
+
 ### settings/shiftRules（施設ごとに設定・初期は未作成）
 ```json
 // facilities/fac_sample_a/settings/shiftRules

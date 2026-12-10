@@ -98,6 +98,19 @@ export function decodeDoc(data: Record<string, unknown>): Record<string, unknown
   return decodeValue(data) as Record<string, unknown>
 }
 
+/** 希望休の確認用の版は環境固有。復元で過去の版に戻したり、削除したりしない。 */
+export function isTransferDocument(collection: TransferCollection, id: string): boolean {
+  return collection !== 'settings' || !/^wishRevision_\d{4}-\d{2}$/.test(id)
+}
+
+export function transferableFields(collection: TransferCollection, data: Record<string, unknown>) {
+  if (collection !== 'schedules' || !('pendingAdoptions' in data)) return data
+  // 復元先には生成候補も端末での保存処理も引き継がない。
+  const copy = { ...data }
+  delete copy.pendingAdoptions
+  return copy
+}
+
 /**
  * 読み込んだファイルの中身を検証して型付きで返す。問題があれば利用者向けの日本語メッセージで止める。
  * 対象外の名前のコレクションは無視し、欠けているコレクションは空として扱う（ファイルに無い＝0件）。
@@ -165,9 +178,11 @@ export function planImport(
   const deletes: ImportPlan['deletes'] = []
   for (const name of TRANSFER_COLLECTIONS) {
     const docs = file.collections[name]
-    for (const [id, data] of Object.entries(docs)) writes.push({ collection: name, id, data: decodeDoc(data) })
+    for (const [id, data] of Object.entries(docs)) {
+      if (isTransferDocument(name, id)) writes.push({ collection: name, id, data: decodeDoc(transferableFields(name, data)) })
+    }
     for (const id of existingIds[name] ?? []) {
-      if (!(id in docs)) deletes.push({ collection: name, id })
+      if (!(id in docs) && isTransferDocument(name, id)) deletes.push({ collection: name, id })
     }
   }
   return { writes, deletes }

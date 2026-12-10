@@ -11,6 +11,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   increment,
   query,
   runTransaction,
@@ -21,6 +22,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
+import { activeGenerationWishes, compareAdoptionWishes, wishRevisionId } from './adoptionWishes'
 import { daysInMonth as daysInMonthOf, shiftYearMonth } from './dateUtils'
 import { prevMonthTail } from '../domain/scheduler/gridUtils'
 import {
@@ -39,6 +41,7 @@ import type {
   JobType,
   LeaveRequest,
   PaidLeaveInfo,
+  PendingAdoption,
   Rule,
   Schedule,
   ShiftPattern,
@@ -735,12 +738,20 @@ function leaveRequestId(staffId: string, date: string) {
   return `${staffId}_${date}`
 }
 
+function monthLeaveRequests(facilityId: string, yearMonth: string) {
+  const col = collection(requireDb(), 'facilities', facilityId, 'leaveRequests')
+  return query(col, where('yearMonth', '==', yearMonth))
+}
+
+function wishRevisionRef(facilityId: string, yearMonth: string) {
+  return doc(requireDb(), 'facilities', facilityId, 'settings', wishRevisionId(yearMonth))
+}
+
 export async function fetchLeaveRequestsForMonth(
   facilityId: string,
   yearMonth: string,
 ): Promise<(LeaveRequest & { id: string })[]> {
-  const col = collection(requireDb(), 'facilities', facilityId, 'leaveRequests')
-  const snap = await getDocs(query(col, where('yearMonth', '==', yearMonth)))
+  const snap = await getDocs(monthLeaveRequests(facilityId, yearMonth))
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as LeaveRequest) }))
 }
 
@@ -771,7 +782,9 @@ export async function setWish(
   }
   // 既にある申請（有給希望など、別の種類を含む）は上書きしない
   await runTransaction(requireDb(), async (tx) => {
-    if (!(await tx.get(ref)).exists()) tx.set(ref, data)
+    if ((await tx.get(ref)).exists()) return
+    tx.set(ref, data)
+    tx.set(wishRevisionRef(facilityId, yearMonth), { revision: increment(1) }, { merge: true })
   })
 }
 
@@ -787,7 +800,9 @@ export async function clearWish(facilityId: string, staffId: string, date: strin
   // 希望休だけを消す（同じ日の有給希望・勤務希望は消さない）
   await runTransaction(requireDb(), async (tx) => {
     const snap = await tx.get(ref)
-    if (snap.exists() && (snap.data() as LeaveRequest).type === '希望休') tx.delete(ref)
+    if (!snap.exists() || (snap.data() as LeaveRequest).type !== '希望休') return
+    tx.delete(ref)
+    tx.set(wishRevisionRef(facilityId, date.slice(0, 7)), { revision: increment(1) }, { merge: true })
   })
 }
 
@@ -920,10 +935,7 @@ export async function loadGenerateInput(facilityId: string, yearMonth: string): 
     rules: rulesAll.filter((r) => r.enabled),
     compatibilities,
     settings,
-    wishes: wishesAll
-      // 生成で必ず守るのは、却下されておらず、承認済みか「必ず」の希望休だけ
-      .filter((w) => w.type === '希望休' && w.status !== 'rejected' && (w.status === 'approved' || w.priority === 'must'))
-      .map((w) => ({ staffId: w.staffId, day: Number(w.date.split('-')[2]) })),
+    wishes: activeGenerationWishes(wishesAll),
     lockedCells: (schedule?.locks ?? {}) as Record<string, Record<string, true>>,
     baseAssignments: schedule?.assignments ?? {},
     monthlyMaxDaysOverride: schedule?.monthlyMaxDaysOverride,
@@ -944,13 +956,6 @@ export async function listCandidates(
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Candidate) }))
 }
 
-export async function clearCandidates(facilityId: string, yearMonth: string) {
-  const snap = await getDocs(candidatesCollection(facilityId, yearMonth))
-  const batch = writeBatch(requireDb())
-  snap.docs.forEach((d) => batch.delete(d.ref))
-  await batch.commit()
-}
-
 /** 既存の候補（あれば）を削除してから、生成された3案を保存する */
 export async function saveCandidates(
   facilityId: string,
@@ -959,13 +964,16 @@ export async function saveCandidates(
 ): Promise<(Candidate & { id: string })[]> {
   const col = candidatesCollection(facilityId, yearMonth)
   const old = await getDocs(col)
+  const refs = candidates.map(() => doc(col))
+  const generationCandidateIds = refs.map((ref) => ref.id)
   // 古い案の削除と新しい案の保存を一度に行う（途中で失敗しても、古い案と新しい案が混ざらない）
   const batch = writeBatch(requireDb())
   old.docs.forEach((d) => batch.delete(d.ref))
-  const saved = candidates.map((c) => {
-    const ref = doc(col)
-    batch.set(ref, { ...c, generatedAt: serverTimestamp() })
-    return { ...c, id: ref.id }
+  const saved = candidates.map((c, i) => {
+    const ref = refs[i]
+    const entry = { ...c, generationCandidateIds }
+    batch.set(ref, { ...entry, generatedAt: serverTimestamp() })
+    return { ...entry, id: ref.id }
   })
   await batch.commit()
   return saved
@@ -979,10 +987,44 @@ export class ScheduleChangedError extends Error {
   }
 }
 
-/**
- * 案を確定シフトとして採択する。assignments を全置換し、候補は削除する。
- * 案を作ったあとに勤務表が変更されていたら（版が違えば）ScheduleChangedError。force なら構わず採択する
- */
+export interface AdoptionWishReview {
+  revision: number
+  scheduleRevision: number
+  added: GenerateInput['wishes']
+  conflicts: GenerateInput['wishes']
+}
+
+/** 事前確認から確定までに希望休・兼務等が変わった。新しい状態を画面で確認し直す。 */
+export class AdoptionWishesChangedError extends Error {
+  constructor() {
+    super('希望休または勤務表が更新されました。最新の希望休と候補をもう一度確認してください。')
+    this.name = 'AdoptionWishesChangedError'
+  }
+}
+
+export async function reviewAdoptionWishes(
+  facilityId: string,
+  yearMonth: string,
+  candidate: Candidate,
+): Promise<AdoptionWishReview> {
+  // 希望休を読む前の版を控える。その後の更新は採択トランザクションで検知する。
+  const version = await getDocFromServer(wishRevisionRef(facilityId, yearMonth))
+  const [requests, patterns, schedule] = await Promise.all([
+    getDocsFromServer(monthLeaveRequests(facilityId, yearMonth)),
+    getDocsFromServer(collection(requireDb(), 'facilities', facilityId, 'shiftPatterns')),
+    getDocFromServer(scheduleRef(facilityId, yearMonth)),
+  ])
+  const month = schedule.data() as Schedule | undefined
+  const wishes = activeGenerationWishes(requests.docs.map((d) => d.data() as LeaveRequest))
+  const shiftPatterns = patterns.docs.map((d) => ({ id: d.id, isWork: (d.data() as ShiftPattern).isWork }))
+  return {
+    revision: version.data()?.revision ?? 0,
+    scheduleRevision: month?.revision ?? 0,
+    ...compareAdoptionWishes(candidate, wishes, shiftPatterns, month?.secondaryAssignments),
+  }
+}
+
+/** 勤務表と後処理の控えを一度で確定する。候補整理とバックアップは別々に再試行できる。 */
 export async function adoptCandidate(
   facilityId: string,
   yearMonth: string,
@@ -991,31 +1033,91 @@ export async function adoptCandidate(
   candidateId: string,
   uid: string,
   configSnapshot: GenerationConfig,
-  force = false,
-  allowLocked = false,
-) {
+  options: { wishReview: AdoptionWishReview; candidateIds: string[]; force?: boolean; allowLocked?: boolean },
+): Promise<PendingAdoption & { previouslyCommitted?: true }> {
+  const { wishReview, candidateIds, force = false, allowLocked = false } = options
   const ref = scheduleRef(facilityId, yearMonth)
-  // baseRevision は保存しない（勤務表の項目ではないため）
-  const { baseRevision, ...rest } = candidate
-  const update = {
-    assignments: rest.assignments,
-    generationMeta: {
-      source: 'auto',
+  const selected = doc(candidatesCollection(facilityId, yearMonth), candidateId)
+  return runTransaction(requireDb(), async (tx) => {
+    const [snap, saved, version] = await Promise.all([
+      tx.get(ref),
+      tx.get(selected),
+      tx.get(wishRevisionRef(facilityId, yearMonth)),
+    ])
+    const month = snap.data() as Schedule | undefined
+    // 確定直後に応答だけ届かなかった場合は、同じ勤務表をもう一度書かず残った後処理に戻る。
+    const existing = month?.pendingAdoptions?.[candidateId]
+    if (existing) return { ...existing, previouslyCommitted: true as const }
+    if (month?.editLock && !allowLocked) throw new ScheduleLockedError()
+    const current = month?.revision ?? 0
+    if (wishReview.conflicts.length || wishReview.revision !== (version.data()?.revision ?? 0) || wishReview.scheduleRevision !== current) {
+      throw new AdoptionWishesChangedError()
+    }
+    if (!saved.exists() || Object.values(month?.pendingAdoptions ?? {}).some((p) => p.candidateIds.includes(candidateId))) {
+      throw new Error('この候補は採択済みか、ほかの画面で更新されています。候補を読み込み直してください。')
+    }
+    const stored = saved.data() as Candidate
+    if (candidate.baseRevision !== stored.baseRevision) throw new ScheduleChangedError()
+    if (!force && stored.baseRevision != null && current !== stored.baseRevision) throw new ScheduleChangedError()
+    const groupIds = new Set([candidateId])
+    if (stored.generationCandidateIds) {
+      for (const id of stored.generationCandidateIds) groupIds.add(id)
+    } else {
+      // 旧候補も同一バッチで保存していた。同じ確定時刻と証明できる候補に限って整理する。
+      const time = saved.data().generatedAt
+      if (typeof time?.seconds === 'number' && typeof time.nanoseconds === 'number') {
+        const siblings = await Promise.all([...new Set(candidateIds)].filter((id) => id !== candidateId)
+          .map((id) => tx.get(doc(candidatesCollection(facilityId, yearMonth), id))))
+        for (const sibling of siblings) {
+          const other = sibling.data()?.generatedAt
+          if (other?.seconds === time.seconds && other.nanoseconds === time.nanoseconds) groupIds.add(sibling.id)
+        }
+      }
+    }
+    const pending: PendingAdoption = {
       candidateId,
-      generationConfigSnapshot: configSnapshot,
-      generatedAt: serverTimestamp(),
-    },
-    updatedByUid: uid,
-    updatedAt: serverTimestamp(),
-  }
-  await runTransaction(requireDb(), async (tx) => {
-    const snap = await tx.get(ref)
-    if (snap.exists() && (snap.data() as Schedule).editLock && !allowLocked) throw new ScheduleLockedError()
-    const current = snap.exists() ? ((snap.data() as Schedule).revision ?? 0) : 0
-    // 版を持たない古い案（この仕組みより前に作った案）は確かめられないので、そのまま採択する
-    if (!force && baseRevision != null && current !== baseRevision) throw new ScheduleChangedError()
+      candidateIds: [...groupIds],
+      label: stored.label,
+      cleanupPending: true,
+      backupPending: true,
+    }
+    const update = {
+      assignments: stored.assignments,
+      generationMeta: { source: 'auto', candidateId, generationConfigSnapshot: configSnapshot, generatedAt: serverTimestamp() },
+      pendingAdoptions: { ...month?.pendingAdoptions, [candidateId]: pending },
+      updatedByUid: uid,
+      updatedAt: serverTimestamp(),
+    }
     if (snap.exists()) tx.update(ref, { ...update, revision: increment(1) })
     else tx.set(ref, { ...newScheduleData(yearMonth, daysInMonth, uid), ...update })
+    return pending
   })
-  await clearCandidates(facilityId, yearMonth)
+}
+
+async function completeAdoptionStep(
+  facilityId: string,
+  yearMonth: string,
+  candidateId: string,
+  step: 'cleanupPending' | 'backupPending',
+) {
+  const ref = scheduleRef(facilityId, yearMonth)
+  await runTransaction(requireDb(), async (tx) => {
+    const snap = await tx.get(ref)
+    const pending = (snap.data() as Schedule | undefined)?.pendingAdoptions?.[candidateId]
+    if (!pending?.[step]) return
+    if (step === 'cleanupPending') {
+      const candidates = candidatesCollection(facilityId, yearMonth)
+      for (const id of pending.candidateIds) tx.delete(doc(candidates, id))
+    }
+    const next = { ...pending, [step]: false }
+    tx.update(ref, { [`pendingAdoptions.${candidateId}`]: next.cleanupPending || next.backupPending ? next : deleteField() })
+  })
+}
+
+export function cleanupAdoptionCandidates(facilityId: string, yearMonth: string, candidateId: string) {
+  return completeAdoptionStep(facilityId, yearMonth, candidateId, 'cleanupPending')
+}
+
+export function markAdoptionBackupDone(facilityId: string, yearMonth: string, candidateId: string) {
+  return completeAdoptionStep(facilityId, yearMonth, candidateId, 'backupPending')
 }

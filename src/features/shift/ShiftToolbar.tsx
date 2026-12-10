@@ -39,6 +39,7 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
     setEditLockModal,
     setPicker,
     generating,
+    adoptingId,
     genProgress,
     genAbortRef,
     setShowLimitsModal,
@@ -295,7 +296,7 @@ export default function ShiftToolbar({ g }: { g: ShiftGrid }) {
           {/* パターン生成は右端の主ボタン（改善指示書 D4） */}
           {canEditMonth && (
             <>
-              <button type="button" className="primary tool-btn" onClick={() => void handleGenerate()} disabled={generating}>
+              <button type="button" className="primary tool-btn" onClick={() => void handleGenerate()} disabled={generating || adoptingId !== null}>
                 {!generating && <Zap className="ico" size={16} aria-hidden="true" />}
                 {!generating
                   ? 'パターン生成'
