@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { scoreGrid, scoreTotalExact } from '../score'
 import { checkMonth } from '../check'
 import { isDayWorkPattern, makeCheckInput } from '../gridUtils'
-import { hillClimb } from '../hillClimb'
 import { createSeededRandom } from '../random'
 import type { AssignmentGrid, GenerateInput } from '../types'
-import { B, M, OFF, input as makeInput, rule, staff } from './fixtures'
+import { OFF, rule } from './fixtures'
+import { swapFixture, trySwap } from './fixtures/typeSwap'
 import { BENCH_FACILITIES } from './fixtures/facilities'
 
 // §34 勤務の種類の偏り（2026-12-09）
@@ -50,35 +50,6 @@ describe('採点のばらつき（種類を月の3つの時期で見る）', () 
 })
 
 describe('2人・2日の交換で勤務の種類の前後半差を比べる', () => {
-  function swapFixture() {
-    const input = makeInput({
-      staff: [staff('a'), staff('b')],
-      shiftPatterns: [OFF, { ...B, id: 'B1' }, { ...M, id: 'M1' }],
-    })
-    const biased: AssignmentGrid = { a: {}, b: {} }
-    const b1Days = [2, 7, 11, 13, 22, 27]
-    const m1Days = [3, 8, 16, 18, 23, 28]
-    for (let d = 1; d <= input.daysInMonth; d++) {
-      biased.a[d] = b1Days.includes(d) ? 'B1' : m1Days.includes(d) ? 'M1' : OFF.id
-      biased.b[d] = b1Days.includes(d) ? 'M1' : m1Days.includes(d) ? 'B1' : OFF.id
-    }
-    // どちらも旬別は 2/2/2。13日と18日を交換した後だけ、2人とも両方の種類が前後半 3/3 になる。
-    const balanced: AssignmentGrid = {
-      a: { ...biased.a, 13: 'M1', 18: 'B1' },
-      b: { ...biased.b, 13: 'B1', 18: 'M1' },
-    }
-    return { input, profile: input.config.profiles[0], biased, balanced }
-  }
-
-  function trySwap(grid: AssignmentGrid, input: GenerateInput, day1 = 13, day2 = 18) {
-    // 2日と種類交換、職員aと唯一の相手bを選び、この1手だけを評価する。
-    const draws = [(day1 - 0.5) / input.daysInMonth, 0.7, 0, (day2 - 0.5) / input.daysInMonth, 0]
-    let draw = 0
-    let tick = 0
-    hillClimb(grid, { ...input, random: () => draws[draw++], now: () => tick++ }, input.config.profiles[0], 2)
-    expect(draw).toBe(draws.length)
-  }
-
   it.each([[13, 18], [18, 13]])('必須違反0・精密総合点が同じなら、4/2から3/3に改善する交換を採る（%i日、%i日）', (day1, day2) => {
     const { input, profile, biased, balanced } = swapFixture()
     const firstHalfCounts = (grid: AssignmentGrid) => ['a', 'b'].map((id) =>

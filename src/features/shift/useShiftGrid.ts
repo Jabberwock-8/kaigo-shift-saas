@@ -816,6 +816,7 @@ export function useShiftGrid() {
     shiftPatterns,
     employmentTypes,
     mastersLoading,
+    mastersError,
     isAdmin,
     selectedFacility,
     facilityName,
